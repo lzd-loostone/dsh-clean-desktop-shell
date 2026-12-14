@@ -62,7 +62,8 @@
   "peerDependencies": {
     "@deepseek-ai/dsh": "*",
     "@deepseek-ai/dsh-scope": "*",
-    "@deepseek-ai/dsh-session": "*"
+    "@deepseek-ai/dsh-session": "*",
+    "@deepseek-ai/dsh-session-store": "*"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh": {
@@ -72,6 +73,9 @@
       "optional": true
     },
     "@deepseek-ai/dsh-session": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-session-store": {
       "optional": true
     }
   },

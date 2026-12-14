@@ -244,13 +244,14 @@ test('the gate-port entry declares the three stateless ports under the frozen se
   assert.match(source, /foldRequestHeader/, 'foldRequestHeader port')
   if (typeof runtimeRoot !== 'string' || runtimeRoot.length === 0) {
     assert.match(source, /from '@deepseek-ai\/dsh-scope'/)
-    assert.match(source, /from '@deepseek-ai\/dsh-session'/)
+    assert.match(source, /from '@deepseek-ai\/dsh-session-store'/)
     return
   }
   const requireFromRuntime = createRequire(join(realpathSync(runtimeRoot), 'package.json'))
   const mapped = new Map([
     ['@deepseek-ai/dsh-scope', requireFromRuntime.resolve('@deepseek-ai/dsh-scope')],
     ['@deepseek-ai/dsh-session', requireFromRuntime.resolve('@deepseek-ai/dsh-session')],
+    ['@deepseek-ai/dsh-session-store', requireFromRuntime.resolve('@deepseek-ai/dsh-session-store')],
   ])
   registerHooks({
     resolve(specifier, context, nextResolve) {
@@ -265,6 +266,13 @@ test('the gate-port entry declares the three stateless ports under the frozen se
   for (const key of ['scopeOf', 'scopeChainOf', 'foldRequestHeader']) {
     assert.equal(typeof declaration[key], 'function', `${key} must be a real runtime function`)
   }
+  assert.equal(declaration.foldRequestHeader([]), undefined)
+  const first = { config: { provider: 'one', model: 'first' } }
+  const last = { config: { provider: 'two', model: 'second' } }
+  assert.deepEqual(declaration.foldRequestHeader([
+    { type: 'request/header', data: { header: first } },
+    { type: 'request/header', data: { header: last } },
+  ]).config, last.config)
   assert.ok(Object.isFrozen(declaration), 'the declaration is frozen')
   assert.equal(declaration.scopeOf({}), undefined,
     'the real scopeOf reports an unscoped plain object as undefined')
