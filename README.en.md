@@ -35,6 +35,10 @@ The installers may trigger OS security prompts because they are unsigned and not
 
 ## Changelog
 
+### 0.5.5
+
+- Fixed bubble actions on DSH 0.3.0 (opening a session did nothing; approvals and answers were ignored): the two loopback HTTP bridge routes now declare `auth: 'anonymous'`. DSH 0.3's WebServer defaults every named route to a live authenticated Peer, which neither the separate Electron process nor the page's cookie-only event stream has, so those requests were answered 401 before reaching the plugin. The routes still sit behind DSH's loopback Host/Origin fence, and delivery frames stay gated by the handshake token.
+
 ### 0.5.4
 
 - Removed the "PTC + brain delegation" feature: the preset publisher, the delegation gate and ports rows, the subagent worker-route settings card, the running-subagent capsule in the session header, and the bundled PTC preset assets. The plugin is a plain desktop shell again: tray, task bubble, backend control and update checks.

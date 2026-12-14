@@ -23,15 +23,18 @@ function fakeServer() {
   return {
     routes,
     getOrigin: () => 'http://127.0.0.1:3080',
-    register({ kind, path, handler }) {
-      const key = kind + ':' + path
-      routes.set(key, handler)
+    register(route) {
+      const key = route.kind + ':' + route.path
+      routes.set(key, route)
       return () => routes.delete(key)
     },
+    route(kind, path) {
+      const r = routes.get(kind + ':' + path)
+      assert.ok(r, 'route ' + kind + ' ' + path + ' must be registered')
+      return r
+    },
     handler(kind, path) {
-      const h = routes.get(kind + ':' + path)
-      assert.ok(h, 'route ' + kind + ' ' + path + ' must be registered')
-      return h
+      return this.route(kind, path).handler
     },
   }
 }
@@ -75,8 +78,14 @@ test('registers both exact routes and writes the token file', () => {
   const home = tmpHome()
   const server = fakeServer()
   const dispose = startBridge(server, { home })
-  assert.ok(server.routes.has('exact:' + EVENTS_PATH))
-  assert.ok(server.routes.has('exact:' + DECIDE_PATH))
+  // DSH 0.3's WebServer defaults every named route to 'required' (a live
+  // Browser Peer). Neither caller has one — the Electron shell is a separate
+  // process, and the page's EventSource carries only its own cookie — so both
+  // routes must opt out here or the shell's frames die as 401 upstream.
+  for (const path of [EVENTS_PATH, DECIDE_PATH]) {
+    assert.ok(server.routes.has('exact:' + path), 'route ' + path + ' must be registered')
+    assert.equal(server.route('exact', path).auth, 'anonymous', path + ' must not require a DSH Peer')
+  }
   const info = JSON.parse(readFileSync(bridgeFilePath(home), 'utf8'))
   assert.equal(info.url, 'http://127.0.0.1:3080')
   assert.match(info.token, /^[0-9a-f]{32}$/)
