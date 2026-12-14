@@ -20,8 +20,8 @@ const CJS_FILES = new Set(['progress-preload.js', 'overlay-preload.js', 'overlay
 
 /**
  * Every .js file below `dir`, recursively, as paths relative to the package root.
- * `lib/` now carries `lib/host/*.js` for the delegation modules, so a flat
- * readdir would silently skip exactly the new files this gate exists for.
+ * `lib/` is flat today, but the recursion keeps a future subdirectory from
+ * silently escaping this gate.
  */
 function listJs(dir) {
   const out = []
