@@ -10,17 +10,18 @@ DeepSeek Harness 的桌面辅助插件：DSH 页面留在浏览器中，插件�
 - **打开 DSH**：优先尝试唤起已有的 DSH PWA 窗口。页面仍由浏览器承载，Windows 可能限制窗口切到前台。
 - **调整悬浮球**：拖动改变位置。右键打开设置，可切换深浅主题，调整大小、透明度、字号、自动贴边和气泡收起时间。
 - **管理后端**：从系统托盘查看状态，启动、重启或关闭本地后端。关闭前请确认没有正在执行的任务。
+- **从桌面启动**：首次启动时可选择创建「DeepSeek Harness」快捷方式。双击后，桌面壳会按需在后台启动本地 DSH，并优先聚焦已有 PWA 窗口。
 
 ## 安装与升级
 
 **Windows x64 · DSH 0.4.0 及以上**。桌面壳使用 Rust、Win32 和 GDI+，无需安装 Rust、Electron 或 WebView2。
 
-1. 下载 [dsh-clean-desktop-shell-0.6.0.tgz](https://github.com/lzd-loostone/dsh-clean-desktop-shell/releases/download/v0.6.0/dsh-clean-desktop-shell-0.6.0.tgz)，保存到“下载”文件夹，无需解压。请勿使用 GitHub 自动生成的源码压缩包或直接安装 Git 标签，它们不含原生程序。
+1. 下载 [dsh-clean-desktop-shell-0.6.1.tgz](https://github.com/lzd-loostone/dsh-clean-desktop-shell/releases/download/v0.6.1/dsh-clean-desktop-shell-0.6.1.tgz)，保存到“下载”文件夹，无需解压。GitHub 自动生成的源码压缩包和 Git 标签不含原生程序。
 2. 等待任务结束，从托盘退出旧版桌面壳，再停止 `dsh web`，避免 Windows 锁定插件文件。
 3. 在 PowerShell 中执行以下命令。若下载位置不同，请修改第一行。
 
 ```powershell
-$pkg = (Resolve-Path "$HOME\Downloads\dsh-clean-desktop-shell-0.6.0.tgz").Path
+$pkg = (Resolve-Path "$HOME\Downloads\dsh-clean-desktop-shell-0.6.1.tgz").Path
 # 仅升级已有安装时，先执行下一行：
 # dsh plugin --profile web remove dsh-clean-desktop-shell
 dsh plugin --profile web add "$pkg"
@@ -29,6 +30,12 @@ dsh web
 
 启动后，系统托盘应显示 DSH 图标。若只看到托盘图标，右键选择「任务悬浮窗」→「显示悬浮窗」或「重置位置」。
 
+## 桌面快捷方式
+
+首次运行 `dsh web` 时，选择「是」即可在桌面创建 **DeepSeek Harness**。此后双击图标即可启动本地后端并打开 DSH。后端已运行时，插件会优先聚焦已有的 PWA 窗口。
+
+选择「否」后不会再次询问。右键托盘图标可随时创建、修复或删除快捷方式。插件不会覆盖其他同名文件。若提示找不到后端，请在托盘中选择「设置后端安装文件夹…」，指定 `dsh.cmd` 所在目录。
+
 ## 使用说明
 
 - 会话跳转、审批和回答由浏览器中的 DSH 页面接收。操作无响应时，先确认同一后端的 DSH 页面已打开。
@@ -36,6 +43,11 @@ dsh web
 - 插件模式下，托盘「检查更新」查询 npm，不代表 GitHub 上的最新版本。使用本页的发布包时，请按上述升级步骤更新。
 
 ## 更新历史
+
+### 0.6.1
+
+- 新增桌面快捷方式，支持后台启动本地 DSH、唤醒已有窗口和合并连续双击请求。
+- 新增固定启动入口，升级插件后手动运行一次 `dsh web` 即可切换到新版本，无需重建快捷方式。
 
 ### 0.6.0
 

@@ -87,6 +87,7 @@ pub fn patch(config: &mut Value, overlay: &Value) {
 
 fn normalize(raw: &Value) -> Value {
     let mut config = defaults();
+    config["shortcutPrompted"] = json!(raw["shortcutPrompted"] == true);
     if let Some(url) = raw["targetUrl"]
         .as_str()
         .filter(|v| reqwest::Url::parse(v).is_ok_and(|u| matches!(u.scheme(), "http" | "https")))
@@ -124,6 +125,18 @@ pub fn save(config: &Value) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shortcut_prompt_survives_reload_but_is_not_inferred_from_legacy_settings() {
+        assert_eq!(normalize(&json!({}))["shortcutPrompted"], false);
+        assert_eq!(
+            normalize(&json!({"shortcutPrompted":true}))["shortcutPrompted"],
+            true
+        );
+        assert_eq!(
+            normalize(&json!({"shortcutPrompted":"false"}))["shortcutPrompted"],
+            false
+        );
+    }
     use serde_json::json;
 
     #[test]

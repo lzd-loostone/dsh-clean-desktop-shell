@@ -10,17 +10,18 @@ A desktop companion for DeepSeek Harness (DSH): the DSH page stays in your brows
 - **Open DSH.** The shell tries to focus an existing DSH PWA window first. The page stays in your browser, and Windows may prevent it from coming to the foreground.
 - **Customize the bubble.** Drag to move it. Right-click to change the theme, size, opacity, font size, edge snapping, or auto-hide delay.
 - **Manage the backend.** Use the tray to check, start, restart, or stop the local backend. Finish running tasks before stopping it.
+- **Launch from the desktop.** Accept the first-run prompt to create a DeepSeek Harness shortcut. Double-click it to start local DSH in the background if needed and focus an existing PWA window when available.
 
 ## Install or upgrade
 
 **Windows x64 · DSH 0.4.0 or later**. The native shell uses Rust, Win32, and GDI+. You do not need to install Rust, Electron, or WebView2.
 
-1. Download [dsh-clean-desktop-shell-0.6.0.tgz](https://github.com/lzd-loostone/dsh-clean-desktop-shell/releases/download/v0.6.0/dsh-clean-desktop-shell-0.6.0.tgz) to your Downloads folder. Do not extract it. GitHub source archives and Git tags do not include the native executable.
+1. Download [dsh-clean-desktop-shell-0.6.1.tgz](https://github.com/lzd-loostone/dsh-clean-desktop-shell/releases/download/v0.6.1/dsh-clean-desktop-shell-0.6.1.tgz) to your Downloads folder. Do not extract it. GitHub source archives and Git tags do not include the native executable.
 2. Finish running tasks, exit the old shell from the tray, then stop `dsh web` to release Windows file locks.
 3. Run these commands in PowerShell. Adjust the first line if you saved the archive elsewhere.
 
 ```powershell
-$pkg = (Resolve-Path "$HOME\Downloads\dsh-clean-desktop-shell-0.6.0.tgz").Path
+$pkg = (Resolve-Path "$HOME\Downloads\dsh-clean-desktop-shell-0.6.1.tgz").Path
 # Upgrades only: uncomment the next line to remove the installed version.
 # dsh plugin --profile web remove dsh-clean-desktop-shell
 dsh plugin --profile web add "$pkg"
@@ -29,6 +30,12 @@ dsh web
 
 Look for the DSH tray icon. If the bubble is missing, right-click the icon and use 任务悬浮窗 → 显示悬浮窗 (show) or 重置位置 (reset position).
 
+## Desktop shortcut
+
+On the first run of `dsh web` after installation, choose **Yes** to create **DeepSeek Harness** on your desktop. Double-click it to start the local backend and open DSH. If the backend is already running, the shell tries to focus an existing PWA window first.
+
+Choosing **No** dismisses the prompt permanently. Use the tray to create, repair, or remove the shortcut later. The plugin leaves unrelated files with the same name untouched. If it cannot find DSH, choose 设置后端安装文件夹… in the tray and select the folder containing `dsh.cmd`.
+
 ## Usage notes
 
 - Session navigation, approvals, and answers require the DSH page. If an action has no effect, open the page connected to the same backend.
@@ -36,6 +43,11 @@ Look for the DSH tray icon. If the bubble is missing, right-click the icon and u
 - In plugin mode the tray checks npm, which may differ from GitHub Releases. For GitHub archives, follow the upgrade steps above.
 
 ## Changelog
+
+### 0.6.1
+
+- Added a desktop shortcut that starts local DSH in the background, focuses an existing window, and combines repeated launch requests.
+- A stable launcher selects the new version after you run `dsh web` once following an upgrade. You do not need to recreate the shortcut.
 
 ### 0.6.0
 

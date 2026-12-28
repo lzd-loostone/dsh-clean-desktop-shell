@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
+import { spawn as spawnProcess } from 'node:child_process'
 import { PassThrough } from 'node:stream'
 import { launchPreferred, defaultLaunchOptions, classifyShellProcess, nativeShellRunning } from './launch.js'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 
 function child(outcome) {
   const c = new EventEmitter()
@@ -82,5 +83,51 @@ test('corrupt cached executable is never returned', () => {
     const exe = opts.copy(source, opts.runtimeRoot, '0.6.0')
     writeFileSync(exe, 'corrupt')
     assert.throws(() => opts.copy(source, opts.runtimeRoot, '0.6.0'), /mismatch/i)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('existing shell still stages the new version and updates the launcher manifest', async () => {
+  mkdirSync('.dsh-tmp', { recursive: true })
+  const dir = resolve(mkdtempSync(join('.dsh-tmp', '桌面-launch-')))
+  try {
+    const packageRoot = join(dir, '插件'), runtimeRoot = join(dir, '运行')
+    mkdirSync(join(packageRoot, 'bin'), { recursive: true })
+    writeFileSync(join(packageRoot, 'bin', 'dsh-shell.exe'), 'version one')
+    const opts = defaultLaunchOptions({ packageRoot, runtimeRoot, version: '0.6.1' })
+    Object.assign(opts, { platform: 'win32', arch: 'x64', rustRunning: async () => true })
+    assert.equal(await launchPreferred(opts), 'existing')
+    const first = JSON.parse(readFileSync(join(runtimeRoot, 'current.json'), 'utf8'))
+    assert.match(first.directory, /^rust-v0\.6\.1-[0-9a-f]{16}$/)
+    assert.equal(first.packageRoot, packageRoot)
+    assert.equal(readFileSync(join(runtimeRoot, first.directory, 'dsh-shell.exe'), 'utf8'), 'version one')
+    assert.equal(readFileSync(join(runtimeRoot, 'launcher.exe'), 'utf8'), 'version one')
+    writeFileSync(join(runtimeRoot, first.directory, 'dsh-shell.exe'), 'changed cache')
+    assert.equal(readFileSync(join(runtimeRoot, 'launcher.exe'), 'utf8'), 'version one')
+    writeFileSync(join(packageRoot, 'bin', 'dsh-shell.exe'), 'version two')
+    assert.equal(await launchPreferred(opts), 'existing')
+    const second = JSON.parse(readFileSync(join(runtimeRoot, 'current.json'), 'utf8'))
+    assert.notEqual(first.directory, second.directory)
+    assert.equal(readFileSync(join(runtimeRoot, second.directory, 'dsh-shell.exe'), 'utf8'), 'version two')
+    assert.equal(readFileSync(join(runtimeRoot, 'launcher.exe'), 'utf8'), 'version one')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('concurrent staging publishes complete files and a valid manifest', async () => {
+  mkdirSync('.dsh-tmp', { recursive: true })
+  const dir = resolve(mkdtempSync(join('.dsh-tmp', '并发-launch-')))
+  try {
+    const packageRoot = join(dir, '插件'), runtimeRoot = join(dir, '运行')
+    mkdirSync(join(packageRoot, 'bin'), { recursive: true })
+    writeFileSync(join(packageRoot, 'bin', 'dsh-shell.exe'), Buffer.alloc(1024 * 1024, 42))
+    const code = "import { defaultLaunchOptions } from './src/host/launch.js'; import { join } from 'node:path'; const [packageRoot, runtimeRoot] = process.argv.slice(1); const o = defaultLaunchOptions({ packageRoot, runtimeRoot, version: '0.6.1' }); o.copy(join(packageRoot, 'bin', 'dsh-shell.exe'), runtimeRoot, '0.6.1')"
+    await Promise.all(Array.from({ length: 6 }, () => new Promise((resolve, reject) => {
+      const p = spawnProcess(process.execPath, ['--input-type=module', '-e', code, packageRoot, runtimeRoot], { stdio: ['ignore', 'ignore', 'pipe'] })
+      let errors = ''; p.stderr.on('data', chunk => { errors += chunk })
+      p.on('error', reject); p.on('exit', code => code === 0 ? resolve() : reject(new Error(errors)))
+    })))
+    const manifest = JSON.parse(readFileSync(join(runtimeRoot, 'current.json'), 'utf8'))
+    assert.equal(manifest.packageRoot, packageRoot)
+    assert.deepEqual(readFileSync(join(runtimeRoot, manifest.directory, 'dsh-shell.exe')), Buffer.alloc(1024 * 1024, 42))
+    assert.deepEqual(readFileSync(join(runtimeRoot, 'launcher.exe')), Buffer.alloc(1024 * 1024, 42))
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

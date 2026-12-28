@@ -168,7 +168,7 @@ impl Drop for Desktop {
     }
 }
 impl Desktop {
-    pub fn start() -> Result<Option<Self>> {
+    pub fn start(launch: bool) -> Result<Option<Self>> {
         unsafe {
             SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             let mutex = CreateMutexW(null(), 0, w!(r"Local\DSH.Clean.Shell.Native"));
@@ -177,9 +177,16 @@ impl Desktop {
             }
             if GetLastError() == ERROR_ALREADY_EXISTS {
                 CloseHandle(mutex);
-                let owner = FindWindowW(CLASS, w!("DSH Shell Owner"));
-                if !owner.is_null() {
-                    PostMessageW(owner, OPEN, 0, 0);
+                if launch {
+                    // The first process can hold the mutex before creating its owner window.
+                    for _ in 0..40 {
+                        let owner = FindWindowW(CLASS, w!("DSH Shell Owner"));
+                        if !owner.is_null() && PostMessageW(owner, OPEN, 0, 0) != 0 {
+                            return Ok(None);
+                        }
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    return Err("未能唤醒现有桌面壳，请从托盘退出后重试。".into());
                 }
                 return Ok(None);
             }
@@ -226,7 +233,7 @@ impl Desktop {
         enabled: bool,
     ) -> Result<Option<&'static str>> {
         Ok(match msg {
-            OPEN => Some("open"),
+            OPEN => Some("launch"),
             tray::CALLBACK => match lp as u32 {
                 WM_LBUTTONUP => Some("open"),
                 WM_RBUTTONUP => tray::menu(self.owner, enabled),

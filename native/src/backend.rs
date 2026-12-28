@@ -181,10 +181,13 @@ pub fn valid_folder(folder: &Path) -> bool {
     find_in_folder(folder).is_some()
 }
 fn command_path() -> Option<PathBuf> {
-    let output = Command::new(if cfg!(windows) { "where" } else { "which" })
-        .arg("dsh")
-        .output()
-        .ok()?;
+    let mut cmd = Command::new(if cfg!(windows) { "where" } else { "which" });
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let output = cmd.arg("dsh").output().ok()?;
     if !output.status.success() {
         return None;
     }
@@ -537,6 +540,122 @@ pub fn open_url(config: &Value) -> String {
         .clone()
         .unwrap_or_else(|| target(config).to_owned())
 }
+
+#[derive(Debug, PartialEq)]
+enum LaunchProbe {
+    Verified,
+    Down,
+    Unknown,
+}
+fn is_dsh_page(status: u16, content_type: &str, body: &str) -> bool {
+    let html = content_type.to_ascii_lowercase().starts_with("text/html");
+    match status {
+        200 => html && body.contains("__DSH_BOOT__"),
+        401 if html => body.contains("dsh-device-pairing") && body.contains("token-form"),
+        401 => body.trim() == "dsh web authentication required; reopen the URL printed by dsh web.",
+        _ => false,
+    }
+}
+fn available(port: u16) -> bool {
+    // A refused loopback connection can take seconds on Windows. A short TCP timeout
+    // cannot distinguish a closed port from a busy server. Drop the probe before spawn.
+    std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).is_ok()
+}
+fn launch_probe(url: &str) -> LaunchProbe {
+    // Never send a cached login link to a possibly reassigned port.
+    let Ok(mut endpoint) = reqwest::Url::parse(url) else {
+        return LaunchProbe::Unknown;
+    };
+    let Some(port) = endpoint.port_or_known_default() else {
+        return LaunchProbe::Unknown;
+    };
+    if available(port) {
+        return LaunchProbe::Down;
+    }
+    endpoint.set_query(None);
+    endpoint.set_fragment(None);
+    endpoint.set_path("/");
+    let client = match reqwest::blocking::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_millis(3000))
+        .build()
+    {
+        Ok(client) => client,
+        Err(_) => return LaunchProbe::Unknown,
+    };
+    match client.get(endpoint).send() {
+        Ok(response) => {
+            let status = response.status().as_u16();
+            let content_type = response
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or("")
+                .to_owned();
+            let mut body = String::new();
+            let page = response.take(1024 * 1024).read_to_string(&mut body).is_ok()
+                && is_dsh_page(status, &content_type, &body);
+            if page {
+                LaunchProbe::Verified
+            } else {
+                LaunchProbe::Unknown
+            }
+        }
+        Err(_) => LaunchProbe::Unknown,
+    }
+}
+pub fn launch_url(config: &Value) -> Result<String, String> {
+    if !is_local(config) {
+        return Ok(target(config).to_owned());
+    }
+    let _guard = operation().lock().unwrap();
+    status(); // Drop an exited child and its stale login URL before probing.
+    let saved_url = state().lock().unwrap().url.clone();
+    let url = saved_url.as_deref().unwrap_or(LOCAL);
+    match launch_probe(url) {
+        LaunchProbe::Verified => {
+            set_status("running", None);
+            Ok(saved_url.unwrap_or_else(|| target(config).to_owned()))
+        }
+        LaunchProbe::Unknown => Err("无法确认本地服务是 DSH，已取消打开。".into()),
+        LaunchProbe::Down => {
+            {
+                let mut s = state().lock().unwrap();
+                s.url = None;
+                if let Some(child) = s.child.as_mut() {
+                    if !matches!(child.try_wait(), Ok(Some(_))) {
+                        return Err("后端进程状态不明，已取消启动。".into());
+                    }
+                }
+                s.child = None;
+            }
+            if !available(PORT) {
+                return Err("端口被占用，已取消启动。".into());
+            }
+            let cmd = resolve(config).ok_or_else(|| {
+                "未找到 dsh 后端。请在托盘「设置后端文件夹」中指定 dsh CLI 所在目录。".to_string()
+            })?;
+            set_status("starting", None);
+            if let Err(error) = spawn_wait(&cmd) {
+                set_status("error", Some(error.clone()));
+                return Err(error);
+            }
+            let ready_url = state()
+                .lock()
+                .unwrap()
+                .url
+                .clone()
+                .unwrap_or_else(|| target(config).to_owned());
+            if launch_probe(&ready_url) != LaunchProbe::Verified {
+                let error = "后端启动后无法确认 DSH 已就绪，已取消打开。".to_string();
+                set_status("error", Some(error.clone()));
+                return Err(error);
+            }
+            Ok(ready_url)
+        }
+    }
+}
 pub fn watch(
     config: Value,
     changed: impl Fn() + Send + 'static,
@@ -582,6 +701,61 @@ pub fn watch(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn launch_requires_a_verified_dsh_page() {
+        assert!(is_dsh_page(
+            401,
+            "text/html; charset=utf-8",
+            r#"<form id="token-form"><dsh-device-pairing>"#
+        ));
+        assert!(is_dsh_page(
+            401,
+            "text/plain",
+            "dsh web authentication required; reopen the URL printed by dsh web.\n"
+        ));
+        assert!(!is_dsh_page(401, "text/html", "<form>Sign in</form>"));
+        assert!(is_dsh_page(
+            200,
+            "text/html; charset=utf-8",
+            "<script>window.__DSH_BOOT__ = {}</script>"
+        ));
+        assert!(!is_dsh_page(
+            200,
+            "text/html",
+            "<html>another application</html>"
+        ));
+        assert!(!is_dsh_page(401, "text/html", "window.__DSH_BOOT__"));
+        assert!(!is_dsh_page(200, "application/json", "window.__DSH_BOOT__"));
+    }
+    #[test]
+    fn launch_probe_never_sends_a_stored_token_and_uses_the_ready_port() {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/?token=private", listener.local_addr().unwrap());
+        let worker = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut lines = BufReader::new(&stream).lines();
+            let line = lines.next().unwrap().unwrap();
+            for header in lines {
+                if header.unwrap().is_empty() {
+                    break;
+                }
+            }
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\nwindow.__DSH_BOOT__").unwrap();
+            line
+        });
+        let result = launch_probe(&url);
+        assert_eq!(worker.join().unwrap(), "GET / HTTP/1.1");
+        assert_eq!(result, LaunchProbe::Verified);
+        assert_eq!(launch_probe(&url), LaunchProbe::Down);
+    }
+    #[test]
+    fn launch_remote_returns_target_without_local_operations() {
+        assert_eq!(
+            launch_url(&json!({"targetUrl":"https://example.com/path"})).unwrap(),
+            "https://example.com/path"
+        );
+    }
     #[test]
     fn external_stop_accepts_only_explicit_verified_outcome() {
         assert!(external_stop_result(true, "DSH_STOPPED").is_ok());

@@ -4,9 +4,11 @@ mod backend;
 mod bridge;
 mod config;
 mod display;
+mod launcher;
 mod layout;
 mod overlay;
 mod pwa;
+mod shortcut;
 mod tray;
 mod update;
 
@@ -84,6 +86,23 @@ fn background(app: AppHandle, action: String, cfg: Value) {
             )
         };
         match action.as_str() {
+            "launch" => {
+                progress("启动 DSH", "正在检查本地服务…", "busy");
+                let result = backend::launch_url(&cfg).and_then(|url| pwa::open(&url));
+                post(&app, "worker", "progress", Value::Null);
+                if let Err(e) = result {
+                    show_error("无法打开 DSH", &e);
+                }
+                post(&app, "worker", "launchFinished", Value::Null);
+            }
+            "promptShortcut" | "shortcut" | "removeShortcut" => {
+                if let Err(e) = launcher::manage(&action) {
+                    show_error("桌面快捷方式", &e);
+                }
+                if action == "promptShortcut" {
+                    post(&app, "worker", "prompted", Value::Null);
+                }
+            }
             "open" => open_dsh(&cfg),
             "repo" => {
                 if let Err(e) =
@@ -143,8 +162,19 @@ fn background(app: AppHandle, action: String, cfg: Value) {
     });
 }
 
-fn start() -> Result<(), Box<dyn std::error::Error>> {
-    let Some(desktop) = ui::Desktop::start()? else {
+fn show_error(title: &str, message: &str) {
+    rfd::MessageDialog::new()
+        .set_title(title)
+        .set_description(message)
+        .set_level(rfd::MessageLevel::Error)
+        .show();
+}
+
+fn start(launch: bool) -> Result<(), Box<dyn std::error::Error>> {
+    if launch && launcher::dispatch()? {
+        return Ok(());
+    }
+    let Some(desktop) = ui::Desktop::start(launch)? else {
         return Ok(());
     };
     let (tx, rx) = mpsc::channel();
@@ -153,6 +183,11 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
         owner: desktop.owner as usize,
     };
     let cfg = config::load();
+    if launch {
+        send(&app, "launch");
+    } else if cfg["shortcutPrompted"] != true && launcher::path().is_file() {
+        send(&app, "promptShortcut");
+    }
     let handle = app.clone();
     backend::watch(
         cfg.clone(),
@@ -162,7 +197,13 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     overlay::run(app, desktop, rx, cfg)
 }
 fn main() {
-    if let Err(e) = start() {
+    let launch = std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--launch");
+    if let Err(e) = start(launch) {
+        if launch {
+            show_error("无法启动 DSH", &e.to_string());
+        }
         report(e);
         std::process::exit(1)
     }

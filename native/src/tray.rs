@@ -64,6 +64,8 @@ fn action_for_command(command: u32) -> Option<&'static str> {
         10 => Some("update"),
         11 => Some("repo"),
         12 => Some("quit"),
+        13 => Some("shortcut"),
+        14 => Some("removeShortcut"),
         _ => None,
     }
 }
@@ -112,6 +114,10 @@ unsafe fn append(menu: HMENU, flags: u32, id: usize, text: &str) -> bool {
 }
 
 pub fn menu(hwnd: HWND, enabled: bool) -> Option<&'static str> {
+    let owned = matches!(
+        crate::shortcut::status(&crate::launcher::path()),
+        Ok(crate::shortcut::Status::Owned)
+    );
     let status = crate::backend::status();
     let (can_start, can_stop) =
         backend_enabled(status.get("status").and_then(Value::as_str).unwrap_or(""));
@@ -166,6 +172,18 @@ pub fn menu(hwnd: HWND, enabled: bool) -> Option<&'static str> {
             && AppendMenuW(root, MF_SEPARATOR, 0, ptr::null()) != 0
             && append(root, MF_STRING, 8, "自动探测后端")
             && append(root, MF_STRING, 9, "设置后端安装文件夹…")
+            && AppendMenuW(root, MF_SEPARATOR, 0, ptr::null()) != 0
+            && append(
+                root,
+                MF_STRING,
+                13,
+                if owned {
+                    "修复桌面快捷方式"
+                } else {
+                    "创建桌面快捷方式"
+                },
+            )
+            && (!owned || append(root, MF_STRING, 14, "删除桌面快捷方式"))
             && AppendMenuW(root, MF_SEPARATOR, 0, ptr::null()) != 0
             && append(root, MF_STRING, 10, "检查更新…")
             && append(root, MF_STRING, 11, "仓库主页")
@@ -226,8 +244,20 @@ mod tests {
     #[test]
     fn commands_map_to_requested_actions() {
         for (id, action) in [
-            "open", "toggle", "settings", "reset", "start", "restart", "stop", "detect", "folder",
-            "update", "repo", "quit",
+            "open",
+            "toggle",
+            "settings",
+            "reset",
+            "start",
+            "restart",
+            "stop",
+            "detect",
+            "folder",
+            "update",
+            "repo",
+            "quit",
+            "shortcut",
+            "removeShortcut",
         ]
         .iter()
         .enumerate()

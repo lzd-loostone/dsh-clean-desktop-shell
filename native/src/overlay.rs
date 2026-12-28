@@ -34,6 +34,7 @@ struct Shell {
     detail: Option<String>,
     pending: Option<String>,
     menu: bool,
+    launch: crate::launcher::LaunchGate,
     progress: Value,
     quit: bool,
 }
@@ -55,6 +56,7 @@ pub fn run(app: AppHandle, desktop: ui::Desktop, rx: Receiver<Event>, cfg: Value
         detail: None,
         pending: None,
         menu: false,
+        launch: Default::default(),
         progress: Value::Null,
         quit: false,
     };
@@ -576,7 +578,9 @@ impl Shell {
             }
             "toggle" => self.settings(json!({"enabled":!self.enabled()}))?,
             "refresh" => {}
-            "open" | "repo" | "start" | "stop" | "restart" | "detect" | "folder" | "update" => {
+            "launch" if !self.launch.begin(Instant::now()) => {}
+            "launch" | "promptShortcut" | "shortcut" | "removeShortcut" | "open" | "repo"
+            | "start" | "stop" | "restart" | "detect" | "folder" | "update" => {
                 background(self.app.clone(), id.to_owned(), self.cfg.clone())
             }
             _ => {}
@@ -619,6 +623,11 @@ impl Shell {
 
         match (id, action.as_str()) {
             ("tray", a) => self.action(a)?,
+            ("worker", "launchFinished") => self.launch.finish(Instant::now()),
+            ("worker", "prompted") => {
+                self.cfg["shortcutPrompted"] = json!(true);
+                config::save(&self.cfg)?;
+            }
             ("worker", "folder") => {
                 self.cfg["backendPath"] = v;
                 config::save(&self.cfg)?;
