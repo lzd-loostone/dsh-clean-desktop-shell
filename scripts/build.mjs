@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // Minimal zero-dependency build: copies src → lib and composes the client bundle.
-// Real bundling (tsdown/vite) lands with the Electron shell work.
 //
 // The copy/inline mechanics live in build-lib.mjs so the package regression test
 // exercises the exact same composition instead of a second implementation.

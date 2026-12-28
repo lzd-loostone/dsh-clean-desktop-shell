@@ -12,7 +12,7 @@ body:
     attributes:
       label: 版本 (Version)
       description: 应用版本（托盘「检查更新」或 GitHub Release 上可以看到）
-      placeholder: 例如 0.1.1
+      placeholder: 例如 0.6.0
     validations:
       required: true
   - type: dropdown
@@ -20,8 +20,7 @@ body:
     attributes:
       label: 平台 (Platform)
       options:
-        - Windows
-        - macOS
+        - Windows x64
       default: 0
     validations:
       required: true

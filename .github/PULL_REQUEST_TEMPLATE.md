@@ -9,9 +9,9 @@
 ## 测试 (How tested)
 
 <!--
-- [ ] `node --check` 通过
-- [ ] `npm run dev` 启动正常
-- [ ] 手动验证了：___（如：关闭后端 → 窗口变离线页 → 启动后端 → 自动恢复）
+- [ ] `npm run test:native` 通过（如涉及原生壳）
+- [ ] `npm test` 和 `npm run check` 通过
+- [ ] 手动验证了：___
 -->
 
 ## 检查清单 (Checklist)

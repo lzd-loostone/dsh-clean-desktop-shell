@@ -79,7 +79,7 @@ test('registers both exact routes and writes the token file', () => {
   const server = fakeServer()
   const dispose = startBridge(server, { home })
   // DSH 0.3's WebServer defaults every named route to 'required' (a live
-  // Browser Peer). Neither caller has one — the Electron shell is a separate
+  // Browser Peer). Neither caller has one — the native shell is a separate
   // process, and the page's EventSource carries only its own cookie — so both
   // routes must opt out here or the shell's frames die as 401 upstream.
   for (const path of [EVENTS_PATH, DECIDE_PATH]) {

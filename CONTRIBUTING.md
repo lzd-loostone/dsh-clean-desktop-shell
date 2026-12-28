@@ -6,43 +6,36 @@
 
 ```
 desktop-shell/
-├── electron/            # 桌面壳主进程代码（核心）
-│   ├── main.js          # 入口：单实例、托盘、后端 bootstrap、自动更新初始化
-│   ├── window.js        # 窗口创建 + 离线/在线状态机（Edge 式即时刷新）
-│   ├── service.js       # 后端生命周期：detect/start/stop/restart + 状态通知
-│   ├── tray.js          # 托盘菜单 + 共享后端操作（进度弹窗、选文件夹）
-│   ├── config.js        # 配置持久化（userData/config.json）
-│   ├── preload.js       # 拖拽条 + shellAPI（contextBridge）
-│   ├── update.js        # Win 自动更新 / mac 手动下载
-│   ├── progress.js      # 后端操作进度小窗
-│   ├── error.html       # 「后端未连接」离线页
-│   └── ...
-├── src/                 # DSH 插件挂载骨架（host + client）
-├── lib/                 # 构建产物（scripts/build.mjs 生成，必须提交——git 安装依赖它）
-├── scripts/             # 构建/图标生成脚本
+├── native/              # Windows x64 Rust 原生桌面壳
+├── src/                 # Cordis 插件及浏览器桥接
+├── lib/                 # JavaScript 构建产物
+├── scripts/             # 构建脚本
 ├── cordis.patch.yml     # DSH 插件注册（bundle patch）
-└── package.json         # 插件元数据 + electron-builder 配置
+└── package.json         # 插件元数据及脚本
 ```
 
 ## 环境准备
 
+仅支持 Windows x64。安装 Node.js、稳定版 Rust、MSVC C++ 构建工具和 Windows SDK，然后运行：
+
 ```sh
-npm install        # 安装依赖
-npm run dev        # 启动壳（开发模式，连本地 dsh web 3080）
-npm run build      # 构建插件 bundle（src → lib）
-npm run pack       # 打包 NSIS 安装包（Win）
-npm run pack:mac   # 打包 DMG（mac）
+npm install
+npm run build
+npm run test:native
+npm run build:native
+npm test
+npm run check
+npm pack
 ```
 
-> 国内网络：npm 镜像用 npmmirror（项目 `.npmrc` 已配置）；GitHub 访问建议通过本地代理（如 Clash `127.0.0.1:7897`），但不要修改系统代理。
+`npm run build` 只构建 JavaScript，`npm run build:native` 编译原生壳。安装插件时使用生成的压缩包绝对路径。
 
 ## 开发约定
 
 - **代码注释用英文**；面向用户的文案（弹窗、菜单）用中文。
 - 模块用 ESM（项目 `"type": "module"`）。
 - **不要硬编码**：路径、端口、URL 等尽可能走配置/常量。
-- 后端状态变化通过 `service.onStatusChange()` 广播——窗口翻转、托盘刷新都靠它，不要各自轮询。
-- 新增托盘/离线页操作时，优先复用 `tray.js` 里已提取的共享函数（如 `startBackendWithProgress`）。
+- 保持 Cordis 状态采集和浏览器桥接与原生壳的协议一致。
 
 ## 提交规范
 
@@ -57,7 +50,7 @@ type: 一句话摘要
 
   `type` 用 `fix` / `feat` / `docs` / `chore` / `build` / `ci` 等。摘要用英文（项目历史惯例），说明可以中英混合。
 
-- 提交前先 `node --check` 相关文件，确认无语法错误。
+- 提交前运行与改动相关的测试和 `npm run check`。
 
 ## 提 PR 流程
 

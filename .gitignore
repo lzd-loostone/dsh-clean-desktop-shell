@@ -2,6 +2,8 @@
 node_modules/
 
 # Build output
+native/target/
+bin/dsh-shell.exe
 dist/
 out/
 release/
@@ -24,7 +26,7 @@ Thumbs.db
 .idea/
 *.suo
 
-# Electron
+# User-specific IDE files
 *.user
 
 # Local config

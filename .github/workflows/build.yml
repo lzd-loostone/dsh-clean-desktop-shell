@@ -6,13 +6,12 @@ on:
       - 'v*'
   workflow_dispatch:
 
-# Needed so electron-builder can create/update the GitHub Release for the tag.
 permissions:
   contents: write
 
 jobs:
   win:
-    name: Windows (NSIS)
+    name: Windows x64 native plugin
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,33 +19,26 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npx electron-builder --win nsis --x64
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: npm ci --replace-registry-host=always
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm run build && npm run check && npm test && npm run test:native && npm run build:native
+      - run: npm pack
       - uses: actions/upload-artifact@v4
         with:
-          name: dsh-clean-desktop-shell-win
-          path: dist/*.exe
+          name: dsh-clean-desktop-shell-plugin
+          path: dsh-clean-desktop-shell-*.tgz
           if-no-files-found: error
-
-  mac:
-    name: macOS (DMG)
-    runs-on: macos-14
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npx electron-builder --mac dmg --x64 --arm64
+      - name: Publish tagged plugin package
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dsh-clean-desktop-shell-mac
-          path: dist/*.dmg
-          if-no-files-found: error
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = node -p "require('./package.json').version"
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Tag does not match package version $version" }
+          $package = (Get-Item dsh-clean-desktop-shell-*.tgz).FullName
+          gh release view $env:GITHUB_REF_NAME *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:GITHUB_REF_NAME $package --clobber
+          } else {
+            gh release create $env:GITHUB_REF_NAME $package --verify-tag --notes-from-tag
+          }

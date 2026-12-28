@@ -1,0 +1,169 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod backend;
+mod bridge;
+mod config;
+mod display;
+mod layout;
+mod overlay;
+mod pwa;
+mod tray;
+mod update;
+
+use serde_json::{json, Value};
+use std::{
+    sync::mpsc::{self, Sender},
+    thread,
+};
+mod ball;
+mod bubble;
+mod canvas;
+mod card;
+mod editor;
+mod form;
+mod panels;
+mod ui;
+#[derive(Clone)]
+struct AppHandle {
+    tx: Sender<Event>,
+    owner: usize,
+}
+struct Event {
+    source: String,
+    action: String,
+    value: Value,
+}
+fn post(app: &AppHandle, source: &str, action: &str, value: Value) {
+    let _ = app.tx.send(Event {
+        source: source.into(),
+        action: action.into(),
+        value,
+    });
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(app.owner as _, 0, 0, 0);
+    }
+}
+fn send(app: &AppHandle, action: &str) {
+    post(app, "tray", action, Value::Null)
+}
+
+fn report(message: impl std::fmt::Display) {
+    use std::io::Write;
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(config::home().join("desktop-shell-launch.log"))
+    {
+        let _ = writeln!(file, "[native] {message}");
+    }
+}
+
+fn open_dsh(config: &Value) {
+    let url = backend::open_url(config);
+    if let Err(e) = pwa::open(&url) {
+        report(e);
+    }
+}
+
+fn deliver(cfg: Value, frame: Value) {
+    thread::spawn(move || {
+        if bridge::deliver(&config::home(), frame, || open_dsh(&cfg)) == 0 {
+            report("未找到接收操作的 DSH 页面");
+        }
+    });
+}
+
+fn background(app: AppHandle, action: String, cfg: Value) {
+    thread::spawn(move || {
+        let progress = |title: &str, message: &str, state: &str| {
+            post(
+                &app,
+                "worker",
+                "progress",
+                json!({"title":title,"message":message,"state":state}),
+            )
+        };
+        match action.as_str() {
+            "open" => open_dsh(&cfg),
+            "repo" => {
+                if let Err(e) =
+                    open::that("https://github.com/lzd-loostone/dsh-clean-desktop-shell")
+                {
+                    report(e);
+                }
+            }
+            "update" => {
+                let _ = update::check(progress);
+            }
+            "folder" => {
+                let mut picker = rfd::FileDialog::new().set_title("选择 dsh 后端安装文件夹");
+                if let Some(dir) = cfg["backendPath"]
+                    .as_str()
+                    .map(std::path::PathBuf::from)
+                    .or_else(backend::detect_folder)
+                {
+                    picker = picker.set_directory(dir);
+                }
+                if let Some(folder) = picker.pick_folder() {
+                    post(&app, "worker", "folder", json!(folder));
+                    let msg = if backend::valid_folder(&folder) {
+                        "已找到 dsh，安装文件夹已设置。"
+                    } else {
+                        "文件夹内未找到 dsh，请检查安装目录。"
+                    };
+                    rfd::MessageDialog::new()
+                        .set_title("后端安装文件夹")
+                        .set_description(msg)
+                        .show();
+                }
+            }
+            "start" | "restart" | "stop" | "detect" => {
+                let title = match action.as_str() {
+                    "start" => "启动后端",
+                    "stop" => "关闭后端",
+                    "restart" => "重启后端",
+                    _ => "自动探测后端",
+                };
+                progress(title, "请稍候…", "busy");
+                match backend::action(&action, &cfg) {
+                    Ok(()) => post(&app, "worker", "progress", Value::Null),
+                    Err(e) => {
+                        progress(title, &e, "error");
+                        rfd::MessageDialog::new()
+                            .set_title(title)
+                            .set_description(e)
+                            .set_level(rfd::MessageLevel::Error)
+                            .show();
+                    }
+                }
+            }
+            _ => return,
+        }
+        send(&app, "refresh");
+    });
+}
+
+fn start() -> Result<(), Box<dyn std::error::Error>> {
+    let Some(desktop) = ui::Desktop::start()? else {
+        return Ok(());
+    };
+    let (tx, rx) = mpsc::channel();
+    let app = AppHandle {
+        tx,
+        owner: desktop.owner as usize,
+    };
+    let cfg = config::load();
+    let handle = app.clone();
+    backend::watch(
+        cfg.clone(),
+        move || send(&handle, "refresh"),
+        || deliver(Value::Null, json!({"type":"reload"})),
+    );
+    overlay::run(app, desktop, rx, cfg)
+}
+fn main() {
+    if let Err(e) = start() {
+        report(e);
+        std::process::exit(1)
+    }
+}

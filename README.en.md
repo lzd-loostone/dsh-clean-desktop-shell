@@ -6,34 +6,42 @@ A desktop companion for DeepSeek Harness (DSH): the DSH page stays in your brows
 
 ## Features
 
-- **Task bubble**: see session state, open sessions, and settle supported approvals and questions.
-- **System tray**: check backend status, start, restart or stop the backend, and open the DSH page.
+- **Hover to see tasks.** Check running sessions, pending approvals and questions, completed tasks, and subagent activity. Click a session to open it in DSH or handle supported approvals and questions in the bubble.
+- **Open DSH.** The shell tries to focus an existing DSH PWA window first. The page stays in your browser, and Windows may prevent it from coming to the foreground.
+- **Customize the bubble.** Drag to move it. Right-click to change the theme, size, opacity, font size, edge snapping, or auto-hide delay.
+- **Manage the backend.** Use the tray to check, start, restart, or stop the local backend. Finish running tasks before stopping it.
 
-Actions taken from the bubble need an open DSH page in a browser; when no page is open the plugin tries to open one. A browser window cannot be guaranteed to come to the foreground.
+## Install or upgrade
 
-## Install
+**Windows x64 · DSH 0.4.0 or later**. The native shell uses Rust, Win32, and GDI+. You do not need to install Rust, Electron, or WebView2.
 
-### DSH plugin
+1. Download [dsh-clean-desktop-shell-0.6.0.tgz](https://github.com/lzd-loostone/dsh-clean-desktop-shell/releases/download/v0.6.0/dsh-clean-desktop-shell-0.6.0.tgz) to your Downloads folder. Do not extract it. GitHub source archives and Git tags do not include the native executable.
+2. Finish running tasks, exit the old shell from the tray, then stop `dsh web` to release Windows file locks.
+3. Run these commands in PowerShell. Adjust the first line if you saved the archive elsewhere.
 
-```sh
-dsh plugin --profile web add 'github:lzd-loostone/dsh-clean-desktop-shell'
+```powershell
+$pkg = (Resolve-Path "$HOME\Downloads\dsh-clean-desktop-shell-0.6.0.tgz").Path
+# Upgrades only: uncomment the next line to remove the installed version.
+# dsh plugin --profile web remove dsh-clean-desktop-shell
+dsh plugin --profile web add "$pkg"
+dsh web
 ```
 
-Restart `dsh web` to start the tray and the bubble. Requires DSH 0.4.0 or newer (this release adapts to 0.4's associated-service keys and event options). The first run needs an Electron runtime; `DSH_SHELL_ELECTRON_DIR` can point at a local one.
+Look for the DSH tray icon. If the bubble is missing, right-click the icon and use 任务悬浮窗 → 显示悬浮窗 (show) or 重置位置 (reset position).
 
-### Standalone installer
+## Usage notes
 
-Download the Windows installer or the macOS DMG from [Releases](https://github.com/lzd-loostone/dsh-clean-desktop-shell/releases). A reachable DSH backend is still required.
-
-The installers may trigger OS security prompts because they are unsigned and not notarized. Check the download source and judge for yourself; macOS install and runtime still need on-device verification.
-
-## Settings and limits
-
-- The tray menu controls the backend and the bubble. Stopping the backend may close a local instance started another way.
-- The plugin form starts a local Electron process; the first run may download the runtime, and the update check contacts the release source.
-- The host writes task state to a local file under the DSH directory and forwards actions to the browser page over a loopback HTTP route.
+- Session navigation, approvals, and answers require the DSH page. If an action has no effect, open the page connected to the same backend.
+- The host writes task state to `desktop-shell-state.json` in the DSH home directory and relays actions over loopback HTTP. Check `desktop-shell-launch.log` there for startup errors. The directory defaults to `%USERPROFILE%\.dsh` unless `DSH_HOME` is set.
+- In plugin mode the tray checks npm, which may differ from GitHub Releases. For GitHub archives, follow the upgrade steps above.
 
 ## Changelog
+
+### 0.6.0
+
+- **Windows x64 only.** The tray, bubble, task list, approval and question forms, settings, and progress dialogs now run in a single native Rust process. The shell no longer downloads or launches Electron.
+- The shell uses Windows APIs instead of Koffi to find and focus PWA windows. The Cordis collector and browser bridge remain in place.
+- Removed the color strip at the top of the task list, keeping the rounded corners and status indicators.
 
 ### 0.5.6
 
@@ -53,13 +61,16 @@ Older versions are in [Releases](https://github.com/lzd-loostone/dsh-clean-deskt
 ## Development
 
 ```sh
-npm install
+npm ci
 npm run build
+npm run test:native
+npm run build:native
 npm test
 npm run check
+npm pack
 ```
 
-`npm run dev` starts Electron in development mode; `npm run pack` and `npm run pack:mac` build the Windows and macOS installers.
+Install stable Rust, MSVC C++ build tools, and the Windows SDK on Windows x64. `npm run build` builds JavaScript only; `npm run build:native` compiles the native shell, and `npm pack` creates the plugin archive. If the shell fails to start, check that the installed release archive contains the native binary, or build from source using the steps above.
 
 ## Contributing and license
 

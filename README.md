@@ -6,34 +6,42 @@ DeepSeek Harness 的桌面辅助插件：DSH 页面留在浏览器中，插件�
 
 ## 功能
 
-- **任务悬浮球**：查看会话状态，打开会话，处理支持的审批和提问。
-- **系统托盘**：查看后端状态，启动、重启或停止后端，打开 DSH 网页。
+- **悬停查看任务**：区分处理中、需要审批、需要回答和已完成的会话，查看子 Agent 运行状态。点击会话跳转到 DSH，也可以在气泡中处理支持的审批和提问。
+- **打开 DSH**：优先尝试唤起已有的 DSH PWA 窗口。页面仍由浏览器承载，Windows 可能限制窗口切到前台。
+- **调整悬浮球**：拖动改变位置。右键打开设置，可切换深浅主题，调整大小、透明度、字号、自动贴边和气泡收起时间。
+- **管理后端**：从系统托盘查看状态，启动、重启或关闭本地后端。关闭前请确认没有正在执行的任务。
 
-悬浮球的页面操作需要浏览器中的 DSH 页面接收；页面未打开时会尝试打开浏览器。浏览器窗口不能保证被切到前台。
+## 安装与升级
 
-## 安装
+**Windows x64 · DSH 0.4.0 及以上**。桌面壳使用 Rust、Win32 和 GDI+，无需安装 Rust、Electron 或 WebView2。
 
-### DSH 插件
+1. 下载 [dsh-clean-desktop-shell-0.6.0.tgz](https://github.com/lzd-loostone/dsh-clean-desktop-shell/releases/download/v0.6.0/dsh-clean-desktop-shell-0.6.0.tgz)，保存到“下载”文件夹，无需解压。请勿使用 GitHub 自动生成的源码压缩包或直接安装 Git 标签，它们不含原生程序。
+2. 等待任务结束，从托盘退出旧版桌面壳，再停止 `dsh web`，避免 Windows 锁定插件文件。
+3. 在 PowerShell 中执行以下命令。若下载位置不同，请修改第一行。
 
-```sh
-dsh plugin --profile web add 'github:lzd-loostone/dsh-clean-desktop-shell'
+```powershell
+$pkg = (Resolve-Path "$HOME\Downloads\dsh-clean-desktop-shell-0.6.0.tgz").Path
+# 仅升级已有安装时，先执行下一行：
+# dsh plugin --profile web remove dsh-clean-desktop-shell
+dsh plugin --profile web add "$pkg"
+dsh web
 ```
 
-重启 `dsh web` 后启动托盘和悬浮球。需要 DSH 0.4.0 及以上（本版本适配了 0.4 的关联服务键与事件选项）。首次运行需要准备 Electron 运行时；也可通过 `DSH_SHELL_ELECTRON_DIR` 指定本地运行时。
+启动后，系统托盘应显示 DSH 图标。若只看到托盘图标，右键选择「任务悬浮窗」→「显示悬浮窗」或「重置位置」。
 
-### 独立安装包
+## 使用说明
 
-从 [Releases](https://github.com/lzd-loostone/dsh-clean-desktop-shell/releases) 下载 Windows 安装包或 macOS DMG。运行仍需要可访问的 DSH 后端。
-
-Windows 和 macOS 安装包可能因未签名或未公证触发系统安全提示。请先核对下载来源并自行评估；macOS 的安装和运行尚需实机验证。
-
-## 设置和限制
-
-- 托盘菜单提供后端控制和悬浮球设置。停止后端可能关闭由其他方式启动的本地实例。
-- 插件形态会启动本机 Electron 进程，首次使用可能下载运行时；检查更新会访问相应发布源。
-- 宿主会将任务状态写入 DSH 目录下的本地状态文件，并通过本机 HTTP 路由向浏览器页面转发操作。
+- 会话跳转、审批和回答由浏览器中的 DSH 页面接收。操作无响应时，先确认同一后端的 DSH 页面已打开。
+- 宿主将任务状态写入 DSH 主目录下的 `desktop-shell-state.json`，通过本机 HTTP 将操作转发到页面。桌面壳启动失败时，查看同目录的 `desktop-shell-launch.log`。主目录默认为 `%USERPROFILE%\.dsh`，可由 `DSH_HOME` 指定。
+- 插件模式下，托盘「检查更新」查询 npm，不代表 GitHub 上的最新版本。使用本页的发布包时，请按上述升级步骤更新。
 
 ## 更新历史
+
+### 0.6.0
+
+- **仅支持 Windows x64**。托盘、悬浮球、任务列表、审批与提问、设置和进度提示改为 Rust 原生界面。桌面壳使用单个进程，不再下载或启动 Electron。
+- 使用 Windows 原生 API 查找并唤起 PWA 窗口，不再依赖 Koffi。保留 Cordis 状态采集和浏览器桥接。
+- 移除任务气泡顶部的彩色长条，保留圆角和状态标记。
 
 ### 0.5.6
 
@@ -53,13 +61,16 @@ Windows 和 macOS 安装包可能因未签名或未公证触发系统安全提�
 ## 开发
 
 ```sh
-npm install
+npm ci
 npm run build
+npm run test:native
+npm run build:native
 npm test
 npm run check
+npm pack
 ```
 
-`npm run dev` 启动 Electron 开发模式；`npm run pack` 和 `npm run pack:mac` 分别构建 Windows 与 macOS 安装包。
+在 Windows x64 上安装稳定版 Rust、MSVC C++ 构建工具和 Windows SDK。`npm run build` 只构建 JavaScript；`npm run build:native` 编译原生壳，`npm pack` 生成插件包。若原生壳无法启动，请检查是否安装了包含原生程序的发布包，或从源码执行上述构建步骤。
 
 ## 贡献与许可
 
