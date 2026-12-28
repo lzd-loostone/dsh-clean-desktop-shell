@@ -19,7 +19,7 @@ DeepSeek Harness 的桌面辅助插件：DSH 页面留在浏览器中，插件�
 dsh plugin --profile web add 'github:lzd-loostone/dsh-clean-desktop-shell'
 ```
 
-重启 `dsh web` 后启动托盘和悬浮球。需要 DSH 0.3.0 及以上（本版本适配了 0.3 的会话接口）。首次运行需要准备 Electron 运行时；也可通过 `DSH_SHELL_ELECTRON_DIR` 指定本地运行时。
+重启 `dsh web` 后启动托盘和悬浮球。需要 DSH 0.4.0 及以上（本版本适配了 0.4 的关联服务键与事件选项）。首次运行需要准备 Electron 运行时；也可通过 `DSH_SHELL_ELECTRON_DIR` 指定本地运行时。
 
 ### 独立安装包
 
@@ -34,6 +34,10 @@ Windows 和 macOS 安装包可能因未签名或未公证触发系统安全提�
 - 宿主会将任务状态写入 DSH 目录下的本地状态文件，并通过本机 HTTP 路由向浏览器页面转发操作。
 
 ## 更新历史
+
+### 0.5.6
+
+- 适配 DSH 0.4：事件监听改用 `{ prepend: true }` 选项（0.4 起第三参数不再接受布尔值）；客户端注入改用关联服务键 `uiSession:sessionStatus`。需要 DSH 0.4.0 及以上。
 
 ### 0.5.5
 

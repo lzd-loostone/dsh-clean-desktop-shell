@@ -97,7 +97,7 @@ const mapOf = (entries) => new Map(entries)
 test('bundle contract: id + inject roster', () => {
   const b = boot()
   assert.equal(b.registered.id, PACKAGE, 'one registration under the package module id')
-  assert.deepEqual(b.exports.inject, ['uiSession', 'uiWorkspace'])
+  assert.deepEqual(b.exports.inject, ['uiSession', 'uiSession:sessionStatus', 'uiWorkspace'])
   assert.equal(typeof b.exports.apply, 'function')
 })
 

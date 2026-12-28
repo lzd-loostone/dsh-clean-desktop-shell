@@ -19,7 +19,7 @@ Actions taken from the bubble need an open DSH page in a browser; when no page i
 dsh plugin --profile web add 'github:lzd-loostone/dsh-clean-desktop-shell'
 ```
 
-Restart `dsh web` to start the tray and the bubble. Requires DSH 0.3.0 or newer (this release adapts to the 0.3 session interface). The first run needs an Electron runtime; `DSH_SHELL_ELECTRON_DIR` can point at a local one.
+Restart `dsh web` to start the tray and the bubble. Requires DSH 0.4.0 or newer (this release adapts to 0.4's associated-service keys and event options). The first run needs an Electron runtime; `DSH_SHELL_ELECTRON_DIR` can point at a local one.
 
 ### Standalone installer
 
@@ -34,6 +34,10 @@ The installers may trigger OS security prompts because they are unsigned and not
 - The host writes task state to a local file under the DSH directory and forwards actions to the browser page over a loopback HTTP route.
 
 ## Changelog
+
+### 0.5.6
+
+- DSH 0.4 compatibility: event listeners use the `{ prepend: true }` option (0.4 no longer accepts a boolean third argument), and the client injects the associated service key `uiSession:sessionStatus`. Requires DSH 0.4.0 or newer.
 
 ### 0.5.5
 

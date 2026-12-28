@@ -38,7 +38,8 @@ window.__ModuleLoader__.load({
     Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
     var say = function (m) { try { console.debug('[clean-desktop-shell] ' + m); } catch (err) {} };
 
-    exports.inject = ['uiSession', 'uiWorkspace'];
+    // DSH 0.4 association key uses a colon; property access below stays dotted.
+    exports.inject = ['uiSession', 'uiSession:sessionStatus', 'uiWorkspace'];
     exports.apply = function (ctx) {
       // Must match src/host/bridge.js EVENTS_PATH (the host half owns the
       // route; this half only speaks it).
