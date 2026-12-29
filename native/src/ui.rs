@@ -795,6 +795,27 @@ mod tests {
         win.hide();
     }
     #[test]
+    fn launch_tab_emits_browser_and_window_choices_at_high_dpi() {
+        let mut canvas = crate::canvas::Canvas::new(344, panels::SETTINGS_H, 1.5).unwrap();
+        let mut view = View::default();
+        let general = panels::settings(&mut canvas, &view);
+        let tab = pick(&general, (206, 65)).unwrap();
+        assert_eq!((&*tab.action, &tab.value), ("page", &json!("launch")));
+        view.state = json!({"page":tab.value,"browsers":[{"id":"ego","label":"ego lite"}]});
+        view.cfg = json!({"browser":"system","appWindow":true});
+        let hits = panels::settings(&mut canvas, &view);
+        assert_eq!(
+            pick(&hits, (100, 155)).unwrap().value,
+            json!({"browser":"ego"})
+        );
+        assert_eq!(
+            pick(&hits, (295, 387)).unwrap().value,
+            json!({"appWindow":false})
+        );
+        assert_eq!(pick(&hits, (80, 65)).unwrap().value, "general");
+        assert!(hits.iter().all(|h| h.action != "slider"));
+    }
+    #[test]
     fn close_background_does_not_swallow_buttons() {
         let r = Rect::new(2, 2, 20, 20);
         let hits = [

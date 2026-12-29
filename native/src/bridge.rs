@@ -43,16 +43,17 @@ fn bridge_url(raw: &str) -> Option<Url> {
 fn retry(
     kind: &str,
     open: impl Fn(),
+    ready: impl Fn() -> bool,
     mut send: impl FnMut() -> usize,
     mut sleep: impl FnMut(),
 ) -> usize {
-    if kind == "goto" {
-        open();
-    }
     let attempts = if kind == "reload" { 30 } else { 20 };
     for i in 0..attempts {
         if i > 0 {
             sleep();
+        }
+        if !ready() {
+            continue;
         }
         let delivered = send();
         if delivered > 0 {
@@ -116,7 +117,7 @@ fn send(home: &Path, body: &[u8]) -> usize {
 }
 
 /// Deliver a decision to local browser pages, returning the number reached.
-pub fn deliver(home: &Path, payload: Value, open: impl Fn()) -> usize {
+pub fn deliver(home: &Path, payload: Value, open: impl Fn(), ready: impl Fn() -> bool) -> usize {
     let kind = payload.get("type").and_then(Value::as_str).unwrap_or("");
     if !matches!(kind, "goto" | "approve" | "answer" | "reload") {
         return 0;
@@ -130,6 +131,7 @@ pub fn deliver(home: &Path, payload: Value, open: impl Fn()) -> usize {
     retry(
         kind,
         open,
+        ready,
         || send(home, &body),
         || thread::sleep(Duration::from_millis(500)),
     )
@@ -205,24 +207,23 @@ mod tests {
     }
 
     #[test]
-    fn goto_opens_before_first_send_only_once() {
-        let opened = Cell::new(0);
+    fn goto_waits_for_foreground_and_never_reopens() {
+        let checks = Cell::new(0);
         let sends = Cell::new(0);
         let result = retry(
             "goto",
-            || opened.set(opened.get() + 1),
+            || panic!("already opened"),
             || {
-                assert_eq!(opened.get(), 1);
+                checks.set(checks.get() + 1);
+                checks.get() > 1
+            },
+            || {
                 sends.set(sends.get() + 1);
-                if sends.get() == 2 {
-                    3
-                } else {
-                    0
-                }
+                1
             },
             || {},
         );
-        assert_eq!((result, sends.get(), opened.get()), (3, 2, 1));
+        assert_eq!((result, checks.get(), sends.get()), (1, 2, 1));
     }
 
     #[test]
@@ -232,6 +233,7 @@ mod tests {
         let result = retry(
             "approve",
             || opened.set(opened.get() + 1),
+            || true,
             || {
                 sends.set(sends.get() + 1);
                 if sends.get() == 1 {
@@ -253,6 +255,7 @@ mod tests {
         let result = retry(
             "reload",
             || opened.set(opened.get() + 1),
+            || true,
             || {
                 sends.set(sends.get() + 1);
                 0

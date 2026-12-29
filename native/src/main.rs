@@ -2,6 +2,7 @@
 
 mod backend;
 mod bridge;
+mod browser;
 mod config;
 mod display;
 mod launcher;
@@ -60,16 +61,41 @@ fn report(message: impl std::fmt::Display) {
     }
 }
 
-fn open_dsh(config: &Value) {
-    let url = backend::open_url(config);
-    if let Err(e) = pwa::open(&url) {
-        report(e);
-    }
+fn open_dsh(config: &Value) -> Result<Option<std::path::PathBuf>, String> {
+    pwa::open(&backend::open_url(config), &config["overlay"])
 }
 
-fn deliver(cfg: Value, frame: Value) {
+fn deliver(cfg: Value, mut frame: Value) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LATEST: AtomicU64 = AtomicU64::new(0);
+    let navigation = (frame["type"] == "goto").then(|| LATEST.fetch_add(1, Ordering::Relaxed) + 1);
     thread::spawn(move || {
-        if bridge::deliver(&config::home(), frame, || open_dsh(&cfg)) == 0 {
+        let target = if navigation.is_some() {
+            match open_dsh(&cfg) {
+                Ok(path) => path,
+                Err(e) => {
+                    report(&e);
+                    show_error("无法打开 DSH", &e);
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        if let Some(id) = navigation {
+            frame["focusedOnly"] = json!(true);
+            frame["requestId"] = json!(format!("{}-{id}", std::process::id()));
+        }
+        let ready = || {
+            navigation.is_none_or(|id| LATEST.load(Ordering::Relaxed) == id)
+                && target.as_deref().is_none_or(pwa::foreground)
+        };
+        let open = || {
+            if let Err(e) = open_dsh(&cfg) {
+                report(e);
+            }
+        };
+        if bridge::deliver(&config::home(), frame, open, ready) == 0 {
             report("未找到接收操作的 DSH 页面");
         }
     });
@@ -88,7 +114,8 @@ fn background(app: AppHandle, action: String, cfg: Value) {
         match action.as_str() {
             "launch" => {
                 progress("启动 DSH", "正在检查本地服务…", "busy");
-                let result = backend::launch_url(&cfg).and_then(|url| pwa::open(&url));
+                let result =
+                    backend::launch_url(&cfg).and_then(|url| pwa::open(&url, &cfg["overlay"]));
                 post(&app, "worker", "progress", Value::Null);
                 if let Err(e) = result {
                     show_error("无法打开 DSH", &e);
@@ -103,7 +130,12 @@ fn background(app: AppHandle, action: String, cfg: Value) {
                     post(&app, "worker", "prompted", Value::Null);
                 }
             }
-            "open" => open_dsh(&cfg),
+            "open" => {
+                if let Err(e) = open_dsh(&cfg) {
+                    report(&e);
+                    show_error("无法打开 DSH", &e);
+                }
+            }
             "repo" => {
                 if let Err(e) =
                     open::that("https://github.com/lzd-loostone/dsh-clean-desktop-shell")

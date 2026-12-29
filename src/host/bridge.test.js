@@ -51,10 +51,11 @@ function fakeRes() {
   return res
 }
 
-function fakeReq({ method = 'GET', headers = {}, body = null } = {}) {
+function fakeReq({ method = 'GET', headers = {}, body = null, url = EVENTS_PATH + '?focusAck=1' } = {}) {
   const req = body === null ? new EventEmitter() : Readable.from([body])
   req.method = method
   req.headers = headers
+  req.url = url
   req.socket = { remoteAddress: '127.0.0.1' }
   return req
 }
@@ -74,15 +75,15 @@ async function connect(server, ctx) {
   return res
 }
 
-test('registers both exact routes and writes the token file', () => {
+test('registers all exact routes and writes the token file', () => {
   const home = tmpHome()
   const server = fakeServer()
   const dispose = startBridge(server, { home })
   // DSH 0.3's WebServer defaults every named route to 'required' (a live
   // Browser Peer). Neither caller has one — the native shell is a separate
-  // process, and the page's EventSource carries only its own cookie — so both
+  // process, and the page's EventSource carries only its own cookie — so all
   // routes must opt out here or the shell's frames die as 401 upstream.
-  for (const path of [EVENTS_PATH, DECIDE_PATH]) {
+  for (const path of [EVENTS_PATH, DECIDE_PATH, '/dsh-clean-desktop-shell/ack']) {
     assert.ok(server.routes.has('exact:' + path), 'route ' + path + ' must be registered')
     assert.equal(server.route('exact', path).auth, 'anonymous', path + ' must not require a DSH Peer')
   }
@@ -123,6 +124,41 @@ test('POST decision with the right token is broadcast to every SSE client', asyn
   assert.ok(b.body.includes(frame), 'client b receives the frame')
   assert.equal(res.statusCode, 200)
   assert.deepEqual(JSON.parse(res.body), { delivered: 2 })
+  dispose()
+})
+
+test('focused goto waits for its matching acknowledgement', async () => {
+  const home = tmpHome()
+  const server = fakeServer()
+  const dispose = startBridge(server, { home })
+  const token = JSON.parse(readFileSync(bridgeFilePath(home), 'utf8')).token
+  const client = await connect(server)
+  const legacy = fakeRes()
+  server.handler('exact', EVENTS_PATH)(fakeReq({ url: EVENTS_PATH }), legacy)
+  const res = fakeRes()
+  server.handler('exact', DECIDE_PATH)(fakeReq({ method: 'POST', headers: { 'x-shell-token': token }, body: JSON.stringify({ type: 'goto', sessionId: 'S1', focusedOnly: true }) }), res)
+  await settle()
+  assert.equal(res.ended, false)
+  const frame = JSON.parse(client.body.split('data: ')[1])
+  assert.ok(!legacy.body.includes('data:'))
+  assert.match(frame.ackId, /^[0-9a-f]{32}$/)
+  const ack = fakeRes()
+  server.handler('exact', '/dsh-clean-desktop-shell/ack')(fakeReq({ method: 'POST', body: JSON.stringify({ ackId: frame.ackId }) }), ack)
+  await settle()
+  assert.deepEqual(JSON.parse(res.body), { delivered: 1 })
+  dispose()
+})
+
+test('focused goto without acknowledgement returns zero', async () => {
+  const home = tmpHome()
+  const server = fakeServer()
+  const dispose = startBridge(server, { home })
+  const token = JSON.parse(readFileSync(bridgeFilePath(home), 'utf8')).token
+  await connect(server)
+  const res = fakeRes()
+  server.handler('exact', DECIDE_PATH)(fakeReq({ method: 'POST', headers: { 'x-shell-token': token }, body: JSON.stringify({ type: 'goto', sessionId: 'S1', focusedOnly: true }) }), res)
+  await new Promise((r) => setTimeout(r, 450))
+  assert.deepEqual(JSON.parse(res.body), { delivered: 0 })
   dispose()
 })
 

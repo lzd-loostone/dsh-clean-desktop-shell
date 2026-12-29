@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 fn defaults() -> Value {
     json!({"targetUrl":"http://127.0.0.1:3080","backendPath":null,"overlay":{
+        "browser":"system","appWindow":true,
         "enabled":true,"opacity":0.86,"theme":"dark","fontSize":13,"side":"right",
         "anchorY":null,"orbSize":56,"bubbleTimeout":5000,"edgeSnap":true,"pos":null
     }})
@@ -52,7 +53,14 @@ pub fn patch(config: &mut Value, overlay: &Value) {
     let dst = config["overlay"].as_object_mut().unwrap();
     for (key, value) in src {
         let validated = match key.as_str() {
-            "enabled" | "edgeSnap" if value.is_boolean() => Some(value.clone()),
+            "enabled" | "edgeSnap" | "appWindow" if value.is_boolean() => Some(value.clone()),
+            "browser"
+                if value
+                    .as_str()
+                    .is_some_and(|id| id == "system" || crate::browser::known(id)) =>
+            {
+                Some(value.clone())
+            }
             "opacity" if value.as_f64().map_or(false, |v| (0.2..=1.0).contains(&v)) => {
                 Some(value.clone())
             }
@@ -125,6 +133,20 @@ pub fn save(config: &Value) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn browser_preference_defaults_and_round_trip() {
+        let mut c = normalize(&json!({}));
+        assert_eq!(c["overlay"]["browser"], "system");
+        assert_eq!(c["overlay"]["appWindow"], true);
+        patch(&mut c, &json!({"browser":"ego","appWindow":false}));
+        patch(
+            &mut c,
+            &json!({"browser":"untrusted.exe","appWindow":"false"}),
+        );
+        let saved = normalize(&c);
+        assert_eq!(saved["overlay"]["browser"], "ego");
+        assert_eq!(saved["overlay"]["appWindow"], false);
+    }
     #[test]
     fn shortcut_prompt_survives_reload_but_is_not_inferred_from_legacy_settings() {
         assert_eq!(normalize(&json!({}))["shortcutPrompted"], false);

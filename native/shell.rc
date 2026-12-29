@@ -1,7 +1,7 @@
 1 ICON "../build/icon.ico"
 1 VERSIONINFO
-FILEVERSION 0,6,1,0
-PRODUCTVERSION 0,6,1,0
+FILEVERSION 0,6,2,0
+PRODUCTVERSION 0,6,2,0
 FILETYPE 1
 BEGIN
  BLOCK "StringFileInfo"
@@ -9,8 +9,8 @@ BEGIN
   BLOCK "040904B0"
   BEGIN
    VALUE "ProductName", "DSH Clean Desktop Shell"
-   VALUE "FileVersion", "0.6.1"
-   VALUE "ProductVersion", "0.6.1"
+   VALUE "FileVersion", "0.6.2"
+   VALUE "ProductVersion", "0.6.2"
   END
  END
  BLOCK "VarFileInfo"

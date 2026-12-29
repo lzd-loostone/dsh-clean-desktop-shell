@@ -39,6 +39,26 @@ fn hit(r: Rect, action: &str, value: Value) -> Hit {
     Hit::new(r, action, value)
 }
 
+fn browser_choices(state: &Value) -> Vec<(&str, &str)> {
+    let mut choices = vec![("system", "跟随系统默认浏览器")];
+    if let Some(browsers) = state["browsers"].as_array() {
+        for browser in browsers {
+            if let (Some(id), Some(label)) = (browser["id"].as_str(), browser["label"].as_str()) {
+                choices.push((id, label));
+            }
+        }
+    }
+    choices
+}
+
+fn selected_browser(cfg: &Value) -> &str {
+    cfg["browser"].as_str().unwrap_or("system")
+}
+
+fn app_window(cfg: &Value) -> bool {
+    cfg["appWindow"].as_bool().unwrap_or(true)
+}
+
 pub fn menu(c: &mut Canvas, v: &View) -> Vec<Hit> {
     let (bg, text, dim, field, accent) = colors(v);
     let bounds = Rect::new(0, 0, c.width, c.height);
@@ -112,7 +132,111 @@ pub fn settings(c: &mut Canvas, v: &View) -> Vec<Hit> {
     }
     c.text(close, "✕", 13, false, dim, true);
     hits.push(hit(close, "close", Value::Null));
-    c.text(Rect::new(28, 58, 200, 18), "基础", 11, true, dim, false);
+    let launch = v.state["page"].as_str() == Some("launch");
+    for (i, (page, label)) in [("general", "常规"), ("launch", "启动浏览器")]
+        .iter()
+        .enumerate()
+    {
+        let r = Rect::new(28 + i as i32 * 130, 52, 124, 24);
+        let selected = (*page == "launch") == launch;
+        if selected {
+            c.round(r, 6, field);
+        }
+        c.text(
+            r,
+            label,
+            12,
+            selected,
+            if selected { accent } else { dim },
+            true,
+        );
+        hits.push(hit(r, "page", json!(page)));
+    }
+    if launch {
+        c.text(
+            Rect::new(28, 86, 200, 20),
+            "启动浏览器",
+            13,
+            true,
+            text,
+            false,
+        );
+        let choices = browser_choices(&v.state);
+        let row_h = (256 / choices.len() as i32).min(32);
+        for (i, (id, label)) in choices.iter().enumerate() {
+            let r = Rect::new(28, 110 + i as i32 * row_h, c.width - 56, row_h);
+            if v.over(r) {
+                c.round(r, 6, field);
+            }
+            let selected = selected_browser(&v.cfg) == *id;
+            let radio = Rect::new(r.x + 5, r.y + (row_h - 16) / 2, 16, 16);
+            c.stroke(radio, 8, 1.5, if selected { accent } else { dim });
+            if selected {
+                c.round(Rect::new(radio.x + 4, radio.y + 4, 8, 8), 4, accent);
+            }
+            c.text(
+                Rect::new(r.x + 29, r.y, r.w - 29, r.h),
+                label,
+                12,
+                false,
+                text,
+                false,
+            );
+            hits.push(hit(r, "set", json!({"browser": id})));
+        }
+        let on = app_window(&v.cfg);
+        let r = Rect::new(c.width - 68, 377, 40, 22);
+        c.text(
+            Rect::new(28, 372, c.width - 106, 32),
+            "优先使用独立窗口",
+            13,
+            false,
+            text,
+            false,
+        );
+        if on {
+            c.gradient(r, 11, accent, 0xff7c5cff);
+        } else {
+            c.round(r, 11, field);
+        }
+        c.round(
+            Rect::new(r.x + if on { 21 } else { 3 }, r.y + 3, 16, 16),
+            8,
+            0xfff5f7fa,
+        );
+        hits.push(hit(r, "set", json!({"appWindow": !on})));
+        let missing = !choices
+            .iter()
+            .any(|(id, _)| *id == selected_browser(&v.cfg));
+        let hint = if missing {
+            "原浏览器不可用，请重新选择"
+        } else if on {
+            "未安装 DSH 应用时，尝试用独立窗口打开"
+        } else {
+            "使用普通浏览器标签页"
+        };
+        c.text(
+            Rect::new(28, 401, c.width - 56, 18),
+            hint,
+            11,
+            false,
+            if missing { accent } else { dim },
+            false,
+        );
+        let done = Rect::new(28, 428, c.width - 56, 32);
+        c.gradient(done, 8, accent, 0xff7c5cff);
+        c.text(done, "完成", 13, true, 0xffffffff, true);
+        hits.push(hit(done, "close", Value::Null));
+        c.text(
+            Rect::new(28, 469, c.width - 56, 18),
+            "拖动标题栏移动窗口 · 改动即时生效",
+            11,
+            false,
+            dim,
+            true,
+        );
+        return hits;
+    }
     for (key, label, y) in [("enabled", "显示悬浮球", 78), ("edgeSnap", "自动贴边", 176)] {
         c.text(Rect::new(28, y, 160, 32), label, 13, false, text, false);
         let on = v.cfg[key].as_bool().unwrap_or(true);
@@ -264,6 +388,34 @@ pub fn progress(c: &mut Canvas, v: &View) -> Vec<Hit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_choices_include_system_and_installed_browsers() {
+        let state = json!({"browsers": [{"id": "edge", "label": "Edge"}, {"id": "firefox", "label": "Firefox"}]});
+        assert_eq!(
+            browser_choices(&state),
+            vec![
+                ("system", "跟随系统默认浏览器"),
+                ("edge", "Edge"),
+                ("firefox", "Firefox")
+            ]
+        );
+        assert_eq!(
+            browser_choices(&json!({})),
+            vec![("system", "跟随系统默认浏览器")]
+        );
+    }
+
+    #[test]
+    fn launch_settings_defaults_and_missing_browser_remain_recoverable() {
+        let cfg = json!({});
+        assert_eq!(selected_browser(&cfg), "system");
+        assert!(app_window(&cfg));
+        let cfg = json!({"browser": "uninstalled", "appWindow": false});
+        assert_eq!(selected_browser(&cfg), "uninstalled");
+        assert!(!app_window(&cfg));
+        assert_eq!(browser_choices(&json!({}))[0].0, "system");
+    }
 
     #[test]
     fn menu_changes_backend_actions_with_online_state() {

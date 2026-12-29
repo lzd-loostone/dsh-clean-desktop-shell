@@ -103,13 +103,45 @@ test('bundle contract: id + inject roster', () => {
 
 test('apply opens one stream on the loop-back route', () => {
   const { es } = bootWith(mapOf([]))
-  assert.equal(es.url, EVENTS_PATH)
+  assert.equal(es.url, EVENTS_PATH + '?focusAck=1')
 })
 
 test('goto frame → uiWorkspace.openSession', () => {
   const { es, opened } = bootWith(mapOf([]))
   es.emit({ type: 'goto', sessionId: 'S9' })
   assert.deepEqual(opened, ['S9'])
+})
+
+test('focused goto is acknowledged only by a focused page after opening', async () => {
+  let focused = false
+  const posts = []
+  const { es, opened } = bootWith(mapOf([]), undefined, {
+    document: { hasFocus: () => focused },
+    fetch: (url, options) => { posts.push({ url, options }); return Promise.resolve() },
+  })
+  es.emit({ type: 'goto', sessionId: 'S1', focusedOnly: true, ackId: 'abc' })
+  assert.deepEqual(opened, [])
+  focused = true
+  es.emit({ type: 'goto', sessionId: 'S1', focusedOnly: true, ackId: 'abc' })
+  await Promise.resolve()
+  assert.deepEqual(opened, ['S1'])
+  assert.equal(posts.length, 1)
+  assert.equal(posts[0].url, '/dsh-clean-desktop-shell/ack')
+  assert.deepEqual(JSON.parse(posts[0].options.body), { ackId: 'abc' })
+})
+
+test('retries acknowledge the accepted navigation without opening the session twice', async () => {
+  const receipts = []
+  const { es, opened } = bootWith(mapOf([]), undefined, {
+    document: { hasFocus: () => true },
+    fetch: (_, options) => { receipts.push(JSON.parse(options.body).ackId); return Promise.resolve() },
+  })
+  for (const ackId of ['first', 'retry']) {
+    es.emit({ type: 'goto', sessionId: 'S2', focusedOnly: true, requestId: 'one', ackId })
+    await Promise.resolve()
+  }
+  assert.deepEqual(opened, ['S2'])
+  assert.deepEqual(receipts, ['first', 'retry'])
 })
 
 test('reload frame → location.reload', () => {

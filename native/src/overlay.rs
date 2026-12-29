@@ -564,13 +564,20 @@ impl Shell {
         }
         Ok(())
     }
+    fn settings_page(&mut self, page: &str) -> Result<()> {
+        let browsers: Vec<_> = crate::browser::installed()
+            .into_iter()
+            .map(|b| json!({"id": b.id,"label":b.label}))
+            .collect();
+        let panel = self.ensure("settings")?;
+        panel.state(json!({"page":page,"browsers":browsers}));
+        panel.reveal()
+    }
     fn action(&mut self, id: &str) -> Result<()> {
         match id {
             "quit" => self.quit = true,
             "layout" => self.apply()?,
-            "settings" => {
-                self.ensure("settings")?.reveal()?;
-            }
+            "settings" => self.settings_page("general")?,
             "reset" => {
                 self.close()?;
                 self.docked = true;
@@ -671,6 +678,11 @@ impl Shell {
                 self.after("dock", 400);
                 if let Some(a @ ("open" | "settings" | "start" | "stop" | "restart")) = v.as_str() {
                     self.action(a)?;
+                }
+            }
+            ("settings", "page") => {
+                if let Some(page @ ("general" | "launch")) = v.as_str() {
+                    self.settings_page(page)?;
                 }
             }
             ("settings", "set") if v.is_object() => self.settings(v)?,
