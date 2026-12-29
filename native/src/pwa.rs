@@ -23,12 +23,27 @@ fn same_program(expected: &Path, actual: &Path) -> bool {
     normalize(expected).eq_ignore_ascii_case(&normalize(actual))
 }
 
-fn browser_args(url: &str, app_window: bool, profile: Option<&str>) -> Vec<String> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    App,
+    Registered,
+    Tab,
+}
+
+fn mode_for(id: &str, app_window: bool) -> Mode {
+    match (id, app_window) {
+        (_, false) => Mode::Tab,
+        ("ego", true) => Mode::Registered,
+        _ => Mode::App,
+    }
+}
+
+fn browser_args(url: &str, mode: Mode, profile: Option<&str>) -> Vec<String> {
     let mut args = Vec::new();
     if let Some(profile) = profile {
         args.push(format!("--profile-directory={profile}"));
     }
-    args.push(if app_window {
+    args.push(if mode == Mode::App {
         format!("--app={url}")
     } else {
         url.to_owned()
@@ -82,7 +97,26 @@ fn use_registered_app(url: &str) -> bool {
     url.trim_end_matches('/') == "http://127.0.0.1:3080"
 }
 
-fn find_app(root: &Path) -> Option<(String, String)> {
+fn registered_args(profile: &str, url: &str) -> Vec<String> {
+    let mut args = launch_args(LOCAL_APP_ID, profile).to_vec();
+    // ego can create the registered window without navigating to the manifest start URL.
+    let destination = if use_registered_app(url) {
+        "http://127.0.0.1:3080/"
+    } else {
+        url
+    };
+    args.push(format!(
+        "--app-launch-url-for-shortcuts-menu-item={destination}"
+    ));
+    args
+}
+
+fn find_app(browser: &Browser) -> Option<(String, String)> {
+    // ego can import Chrome icons without registering the corresponding web app.
+    if browser.id == "ego" {
+        return None;
+    }
+    let root = &browser.user_data;
     let mut profiles = std::fs::read_dir(root).ok()?.flatten().collect::<Vec<_>>();
     profiles.sort_by_key(|p| p.file_name());
     for profile in profiles {
@@ -174,16 +208,25 @@ mod win {
         !hwnd.0.is_null() && belongs_to(hwnd, exe)
     }
 
-    fn find_window(exe: &Path, app_window: bool) -> Result<Option<HWND>, String> {
+    fn find_window(exe: &Path, mode: Mode, identity: Option<&str>) -> Result<Option<HWND>, String> {
         let mut rows: Vec<(HWND, bool)> = Vec::new();
         unsafe { EnumWindows(Some(collect), LPARAM(&mut rows as *mut _ as isize)) }
             .map_err(|e| format!("无法枚举窗口: {e}"))?;
         Ok(rows
             .into_iter()
-            .find(|(hwnd, app)| *app == app_window && belongs_to(*hwnd, exe))
+            .find(|(hwnd, app)| {
+                belongs_to(*hwnd, exe)
+                    && match mode {
+                        Mode::Registered => identity.is_some_and(|id| {
+                            crate::shortcut::window_app_id(*hwnd).as_deref() == Some(id)
+                        }),
+                        Mode::App => *app,
+                        Mode::Tab => !app,
+                    }
+            })
             .map(|(hwnd, _)| hwnd))
     }
-    fn focus(hwnd: HWND) -> Result<(), String> {
+    fn focus(hwnd: HWND, minimize_retry: bool) -> Result<(), String> {
         unsafe {
             let mut rect = RECT::default();
             let parked = GetWindowRect(hwnd, &mut rect).is_ok() && rect.left <= -10000;
@@ -195,8 +238,10 @@ mod win {
             if GetForegroundWindow() == hwnd {
                 return Ok(());
             }
-            let _ = ShowWindow(hwnd, SW_MINIMIZE);
-            let _ = ShowWindow(hwnd, SW_RESTORE);
+            if minimize_retry {
+                let _ = ShowWindow(hwnd, SW_MINIMIZE);
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
             let _ = SetForegroundWindow(hwnd);
             std::thread::sleep(Duration::from_millis(120));
             if GetForegroundWindow() == hwnd {
@@ -216,44 +261,60 @@ mod win {
     }
 
     pub(super) fn open(url: &str, browser: &Browser, app_window: bool) -> Result<(), String> {
+        let mode = mode_for(browser.id, app_window);
         let local = reqwest::Url::parse(url).is_ok_and(|u| {
             u.origin().ascii_serialization() == "http://127.0.0.1:3080" && u.path() == "/"
         });
-        let app = if local {
-            find_app(&browser.user_data)
+        let registration = if mode == Mode::Registered {
+            if !local {
+                return Err(
+                    "ego 的 DSH 应用仅对应本机 127.0.0.1:3080，其他地址请关闭独立窗口。".into(),
+                );
+            }
+            Some(crate::shortcut::registered_app(&browser.proxy, LOCAL_APP_ID).ok_or(
+                "请先用 ego lite 打开 http://127.0.0.1:3080 并安装 DeepSeek Harness 应用，保留开始菜单快捷方式。",
+            )?)
         } else {
             None
         };
-        let profile = app.as_ref().map(|(_, p)| p.as_str());
-        // A title alone cannot identify a custom endpoint. Open that URL explicitly.
+        let identity = registration.as_ref().map(|app| app.identity.as_str());
         if !local {
-            return spawn(&browser.exe, &browser_args(url, app_window, None))
+            return spawn(&browser.exe, &browser_args(url, mode, None))
                 .map_err(|e| format!("无法启动 {}：{e}", browser.label));
         }
-        if let Some(hwnd) = find_window(&browser.exe, app_window)? {
-            return focus(hwnd);
+        if let Some(hwnd) = find_window(&browser.exe, mode, identity)? {
+            return focus(hwnd, mode != Mode::Registered);
         }
-        let mut launched = false;
-        if app_window && use_registered_app(url) && browser.proxy.is_file() {
-            if let Some((id, profile)) = &app {
-                match spawn(&browser.proxy, &launch_args(id, profile)) {
-                    Ok(()) => launched = true,
-                    Err(e) => crate::report(format!("PWA 启动失败，改用同一浏览器的独立窗口：{e}")),
+        if let Some(app) = &registration {
+            spawn(&browser.proxy, &registered_args(&app.profile, url))
+                .map_err(|e| format!("无法启动 ego 的 DSH 应用：{e}"))?;
+        } else {
+            let app = find_app(browser);
+            let mut launched = false;
+            if mode == Mode::App && use_registered_app(url) && browser.proxy.is_file() {
+                if let Some((id, profile)) = &app {
+                    match spawn(&browser.proxy, &launch_args(id, profile)) {
+                        Ok(()) => launched = true,
+                        Err(e) => {
+                            crate::report(format!("PWA 启动失败，改用同一浏览器的独立窗口：{e}"))
+                        }
+                    }
                 }
             }
-        }
-        if !launched {
-            spawn(&browser.exe, &browser_args(url, app_window, profile))
-                .map_err(|e| format!("无法启动 {}：{e}", browser.label))?;
+            if !launched {
+                let profile = app.as_ref().map(|(_, p)| p.as_str());
+                spawn(&browser.exe, &browser_args(url, mode, profile))
+                    .map_err(|e| format!("无法启动 {}：{e}", browser.label))?;
+            }
         }
         // A successful spawn can hand off to an existing browser. Never launch twice on timeout.
         let deadline = Instant::now() + Duration::from_secs(8);
         loop {
-            if let Some(hwnd) = find_window(&browser.exe, app_window)? {
-                return focus(hwnd);
+            if let Some(hwnd) = find_window(&browser.exe, mode, identity)? {
+                return focus(hwnd, mode != Mode::Registered);
             }
             if Instant::now() >= deadline {
-                if foreground(&browser.exe) {
+                if browser.id != "ego" && foreground(&browser.exe) {
                     return Ok(());
                 }
                 return Err(format!("等待 {} 的 DSH 窗口超时", browser.label));
@@ -316,6 +377,10 @@ mod tests {
             choose(&list, "system", Some(&list[0])).unwrap().unwrap().id,
             "chrome"
         );
+        assert_eq!(
+            choose(&list, "system", Some(&list[1])).unwrap().unwrap().id,
+            "ego"
+        );
         assert!(choose(&list, "system", None).unwrap().is_none());
     }
     #[test]
@@ -326,7 +391,7 @@ mod tests {
         assert!(!use_registered_app("https://example.org/"));
     }
     #[test]
-    fn only_the_local_harness_app_is_selected_in_the_ego_profile() {
+    fn imported_icon_does_not_select_a_pwa_or_profile_in_ego() {
         let root = std::env::temp_dir().join(format!("pwa-{}", std::process::id()));
         for (profile, id) in [("Default", "another-instance"), ("Profile 2", LOCAL_APP_ID)] {
             let path = root
@@ -336,11 +401,15 @@ mod tests {
             std::fs::create_dir_all(&path).unwrap();
             std::fs::write(path.join("DeepSeek Harness.ico"), []).unwrap();
         }
-        assert_eq!(
-            find_app(&root),
-            Some((LOCAL_APP_ID.into(), "Profile 2".into()))
-        );
+        let mut chrome = browser_fixture("chrome");
+        chrome.user_data = root.clone();
+        let mut ego = browser_fixture("ego");
+        ego.user_data = root.clone();
+        let imported = find_app(&ego);
+        let registered = find_app(&chrome);
         std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(imported, None);
+        assert_eq!(registered, Some((LOCAL_APP_ID.into(), "Profile 2".into())));
     }
     #[test]
     fn installed_app_requires_specific_harness_icon() {
@@ -351,15 +420,78 @@ mod tests {
     #[test]
     fn app_fallback_and_plain_tab_are_distinct() {
         let url = "http://127.0.0.1:3080/?token=a&b=c";
-        assert_eq!(browser_args(url, true, None), [format!("--app={url}")]);
+        assert_eq!(browser_args(url, Mode::App, None), [format!("--app={url}")]);
+        assert_eq!(browser_args(url, Mode::Tab, None), [url]);
         assert_eq!(
-            browser_args(url, false, Some("Profile 2")),
+            browser_args(url, Mode::Tab, Some("Profile 2")),
             ["--profile-directory=Profile 2", url]
         );
     }
 
     #[test]
+    fn ego_requires_the_registered_app_in_standalone_mode() {
+        assert_eq!(mode_for("ego", true), Mode::Registered);
+        for root in ["http://127.0.0.1:3080", "http://127.0.0.1:3080/"] {
+            assert_eq!(
+                registered_args("Profile 2", root),
+                [
+                    "--profile-directory=Profile 2".to_owned(),
+                    format!("--app-id={LOCAL_APP_ID}"),
+                    "--app-launch-url-for-shortcuts-menu-item=http://127.0.0.1:3080/".to_owned(),
+                ]
+            );
+        }
+        let login = "http://127.0.0.1:3080/?token=fixture";
+        assert_eq!(
+            registered_args("Profile 2", login)[2],
+            format!("--app-launch-url-for-shortcuts-menu-item={login}")
+        );
+        assert_eq!(mode_for("ego", false), Mode::Tab);
+        for id in ["chrome", "edge", "brave", "vivaldi"] {
+            assert_eq!(mode_for(id, true), Mode::App);
+            assert_eq!(mode_for(id, false), Mode::Tab);
+        }
+    }
+    #[test]
+    #[ignore = "opens the installed ego DSH app on an interactive Windows desktop"]
+    fn live_ego_pwa_opens_and_reuses_the_registered_window() {
+        use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+        let browsers = browser::installed();
+        let ego = browsers.iter().find(|b| b.id == "ego").unwrap();
+        let app = crate::shortcut::registered_app(&ego.proxy, LOCAL_APP_ID).unwrap();
+        let cfg = serde_json::json!({"browser":"ego", "appWindow":true});
+        let mut previous = None;
+        for _ in 0..2 {
+            let start = std::time::Instant::now();
+            let target = open("http://127.0.0.1:3080/", &cfg).unwrap().unwrap();
+            let hwnd = unsafe { GetForegroundWindow() };
+            assert!(foreground(&target));
+            assert_eq!(
+                crate::shortcut::window_app_id(hwnd).as_deref(),
+                Some(app.identity.as_str())
+            );
+            println!("ego PWA: {hwnd:?} {:?}", start.elapsed());
+            if let Some(old) = previous {
+                assert_eq!(old, hwnd);
+            }
+            previous = Some(hwnd);
+        }
+    }
+
+    #[test]
     fn matches_app_windows_but_not_browser_tabs_or_own_process() {
+        assert!(!is_pwa_window(
+            "Chrome_WidgetWin_1",
+            "DeepSeek Harness - ego",
+            42,
+            7
+        ));
+        assert!(is_pwa_window(
+            "Chrome_WidgetWin_1",
+            "DeepSeek Harness",
+            42,
+            7
+        ));
         assert!(is_pwa_window(
             "Chrome_WidgetWin_1",
             "DeepSeek Harness - session",

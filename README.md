@@ -21,7 +21,7 @@ DeepSeek Harness 的桌面辅助插件：DSH 页面留在浏览器中，插件�
 3. 在 PowerShell 中执行以下命令。若下载位置不同，请修改第一行。
 
 ```powershell
-$pkg = (Resolve-Path "$HOME\Downloads\dsh-clean-desktop-shell-0.6.2.tgz").Path
+$pkg = (Resolve-Path "$HOME\Downloads\dsh-clean-desktop-shell-0.6.3.tgz").Path
 # 仅升级已有安装时，先执行下一行：
 # dsh plugin --profile web remove dsh-clean-desktop-shell
 dsh plugin --profile web add "$pkg"
@@ -40,7 +40,7 @@ dsh web
 
 默认跟随系统。设置仅列出检测到的 ego lite、Google Chrome、Microsoft Edge、Brave 和 Vivaldi。选择 ego lite 后，快捷方式、悬浮球和会话跳转均使用 ego，不修改系统默认浏览器。如果卸载了已选浏览器，请重新选择。
 
-「优先使用独立窗口」默认开启。插件先尝试聚焦所选浏览器中的 DSH 独立窗口，再尝试该浏览器已安装的 DSH PWA；没有可用的 PWA 时以 `--app` 打开。关闭此开关则使用普通标签页。系统默认浏览器不在支持列表时，交给 Windows 打开链接。
+「优先使用独立窗口」默认开启。使用 ego lite 时，请先在 ego 打开 `http://127.0.0.1:3080/`，安装 DeepSeek Harness 应用并保留开始菜单快捷方式。插件按应用标识复用窗口，或指定 DSH 网址启动原生 PWA。未找到注册信息时提示安装，不会改开普通窗口。其他支持的浏览器优先使用 PWA，没有可用的 PWA 时用 `--app` 打开。需要普通标签页或使用 ego 打开自定义地址时，请关闭此开关。
 
 升级后请刷新旧页面。点击任务时，保持目标 DSH 页面在前台，以便它接收会话跳转。Windows 可能限制窗口切到前台。
 
@@ -51,6 +51,10 @@ dsh web
 - 插件模式下，托盘「检查更新」查询 npm，不代表 GitHub 上的最新版本。使用本页的发布包时，请按上述升级步骤更新。
 
 ## 更新历史
+
+### 0.6.3
+
+- 修复 ego lite 启动 DSH 时误认 Chrome 图标的问题，并为原生 PWA 显式指定目标网址，避免打开空白窗口。
 
 ### 0.6.2
 

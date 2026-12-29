@@ -210,6 +210,8 @@ pub fn settings(c: &mut Canvas, v: &View) -> Vec<Hit> {
             .any(|(id, _)| *id == selected_browser(&v.cfg));
         let hint = if missing {
             "原浏览器不可用，请重新选择"
+        } else if on && selected_browser(&v.cfg) == "ego" {
+            "请先在 ego lite 中安装 DSH 应用"
         } else if on {
             "未安装 DSH 应用时，尝试用独立窗口打开"
         } else {

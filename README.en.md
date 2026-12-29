@@ -21,7 +21,7 @@ A desktop companion for DeepSeek Harness (DSH): the DSH page stays in your brows
 3. Run these commands in PowerShell. Adjust the first line if you saved the archive elsewhere.
 
 ```powershell
-$pkg = (Resolve-Path "$HOME\Downloads\dsh-clean-desktop-shell-0.6.2.tgz").Path
+$pkg = (Resolve-Path "$HOME\Downloads\dsh-clean-desktop-shell-0.6.3.tgz").Path
 # Upgrades only: uncomment the next line to remove the installed version.
 # dsh plugin --profile web remove dsh-clean-desktop-shell
 dsh plugin --profile web add "$pkg"
@@ -40,7 +40,7 @@ Choosing **No** dismisses the prompt permanently. Use the tray to create, repair
 
 The shell follows the system default unless you select an installed browser: ego lite, Google Chrome, Microsoft Edge, Brave, or Vivaldi. Selecting ego lite routes the shortcut, bubble, and session links to ego without changing the Windows default. If you uninstall the selected browser, choose another one.
 
-优先使用独立窗口 (prefer a standalone window) is on by default. The shell tries to focus a DSH app window in that browser, then tries its installed DSH PWA. Without a usable PWA, it uses `--app`. Turn the option off for regular tabs. Windows opens the URL when the default browser is not supported.
+优先使用独立窗口 (prefer a standalone window) is on by default. For ego lite, first install DeepSeek Harness from `http://127.0.0.1:3080/` in ego and keep its Start menu shortcut. The shell checks the registered application identity, focuses its window or launches the PWA with the DSH URL. A missing registration prompts you to install the app instead of opening a regular window. Other supported browsers prefer an installed PWA and fall back to `--app`. Turn the option off for regular tabs or custom ego URLs.
 
 Refresh existing pages after upgrading. Keep the target DSH page in the foreground when selecting a session. Windows may prevent the shell from bringing a window to the front.
 
@@ -51,6 +51,10 @@ Refresh existing pages after upgrading. Keep the target DSH page in the foregrou
 - In plugin mode the tray checks npm, which may differ from GitHub Releases. For GitHub archives, follow the upgrade steps above.
 
 ## Changelog
+
+### 0.6.3
+
+- Launch the registered ego lite PWA with an explicit destination URL to avoid a blank window. Imported Chrome icons are not treated as proof of installation.
 
 ### 0.6.2
 

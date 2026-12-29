@@ -53,13 +53,16 @@ impl Drop for Apartment {
     }
 }
 
-fn desktop_link() -> Result<PathBuf, String> {
+fn known_folder(id: &windows::core::GUID) -> Result<PathBuf, String> {
     let _apartment = Apartment::new()?;
-    let ptr =
-        unsafe { SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None) }.map_err(error)?;
+    let ptr = unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None) }.map_err(error)?;
     let path = unsafe { ptr.to_string() }.map_err(error);
     unsafe { CoTaskMemFree(Some(ptr.0.cast())) };
-    Ok(PathBuf::from(path?).join(NAME))
+    path.map(PathBuf::from)
+}
+
+fn desktop_link() -> Result<PathBuf, String> {
+    Ok(known_folder(&FOLDERID_Desktop)?.join(NAME))
 }
 
 pub fn status(launcher: &Path) -> Result<Status, String> {
@@ -75,7 +78,7 @@ pub fn remove(launcher: &Path) -> Result<(), String> {
 struct LinkDetails {
     target: PathBuf,
     description: String,
-    #[cfg(test)]
+    app_id: Option<String>,
     arguments: String,
     #[cfg(test)]
     icon: PathBuf,
@@ -104,9 +107,7 @@ fn read_link(file: &fs::File) -> Result<LinkDetails, String> {
             .map_err(error)?;
         let mut description = vec![0u16; 32768];
         link.GetDescription(&mut description).map_err(error)?;
-        #[cfg(test)]
         let mut arguments = vec![0u16; 32768];
-        #[cfg(test)]
         link.GetArguments(&mut arguments).map_err(error)?;
         #[cfg(test)]
         let mut icon = vec![0u16; 32768];
@@ -123,7 +124,10 @@ fn read_link(file: &fs::File) -> Result<LinkDetails, String> {
         Ok(LinkDetails {
             target: PathBuf::from(from_wide(&target)),
             description: from_wide(&description).to_string_lossy().into_owned(),
-            #[cfg(test)]
+            app_id: link
+                .cast::<PropertyStore>()
+                .ok()
+                .and_then(|store| app_identity(&store)),
             arguments: from_wide(&arguments).to_string_lossy().into_owned(),
             #[cfg(test)]
             icon: PathBuf::from(from_wide(&icon)),
@@ -133,6 +137,77 @@ fn read_link(file: &fs::File) -> Result<LinkDetails, String> {
             working_directory: PathBuf::from(from_wide(&working_directory)),
         })
     }
+}
+
+type PropertyStore = windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+
+fn app_identity(store: &PropertyStore) -> Option<String> {
+    use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+    use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToString};
+    unsafe {
+        let mut value = store.GetValue(&PKEY_AppUserModel_ID).ok()?;
+        let mut text = [0u16; 256];
+        let result = PropVariantToString(&value, &mut text);
+        let _ = PropVariantClear(&mut value);
+        result.ok()?;
+        from_wide(&text)
+            .into_string()
+            .ok()
+            .filter(|s| !s.is_empty())
+    }
+}
+
+pub fn window_app_id(hwnd: windows::Win32::Foundation::HWND) -> Option<String> {
+    use windows::Win32::UI::Shell::PropertiesSystem::SHGetPropertyStoreForWindow;
+    let _apartment = Apartment::new().ok()?;
+    let store: PropertyStore = unsafe { SHGetPropertyStoreForWindow(hwnd) }.ok()?;
+    app_identity(&store)
+}
+
+fn web_profile(proxy: &Path, target: &Path, args: &str, app_id: &str) -> Option<String> {
+    if !proxy.as_os_str().eq_ignore_ascii_case(target.as_os_str()) {
+        return None;
+    }
+    let raw = args
+        .trim()
+        .strip_prefix("--profile-directory=")?
+        .strip_suffix(&format!(" --app-id={app_id}"))?;
+    let name = raw
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .unwrap_or(raw);
+    let numbered = name
+        .strip_prefix("Profile ")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    (name == "Default" || numbered).then(|| name.to_owned())
+}
+
+pub struct WebApp {
+    pub profile: String,
+    pub identity: String,
+}
+
+// Read Start Menu metadata only. Never execute the shortcut or its raw arguments.
+pub fn registered_app(proxy: &Path, app_id: &str) -> Option<WebApp> {
+    use windows::Win32::UI::Shell::FOLDERID_Programs;
+    let root = known_folder(&FOLDERID_Programs).ok()?;
+    let mut folders = vec![root.clone()];
+    folders.extend(
+        fs::read_dir(&root)
+            .ok()?
+            .flatten()
+            .filter(|f| f.file_type().is_ok_and(|t| t.is_dir()))
+            .map(|f| f.path()),
+    );
+    folders.sort();
+    folders.into_iter().find_map(|folder| {
+        let link = read_link(&fs::File::open(folder.join(NAME)).ok()?).ok()?;
+        let profile = web_profile(proxy, &link.target, &link.arguments, app_id)?;
+        Some(WebApp {
+            profile,
+            identity: link.app_id?,
+        })
+    })
 }
 
 fn inspect_link(path: &Path, launcher: &Path, remove: bool) -> Result<Status, String> {
@@ -268,6 +343,35 @@ mod tests {
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
     use windows::Win32::System::Com::STGM_READ;
+
+    #[test]
+    fn only_accepts_the_selected_browser_and_exact_registered_app() {
+        let proxy = Path::new("C:/ego/chrome_proxy.exe");
+        let args = r#" --profile-directory="Profile 2" --app-id=abc"#;
+        assert_eq!(
+            web_profile(proxy, proxy, args, "abc").as_deref(),
+            Some("Profile 2")
+        );
+        assert_eq!(
+            web_profile(proxy, Path::new("C:/chrome/chrome_proxy.exe"), args, "abc"),
+            None
+        );
+        assert_eq!(web_profile(proxy, proxy, args, "other"), None);
+        for bad in ["../Profile 2", "Profile 2 --flag", "", "Profile 2/child"] {
+            let args = format!("--profile-directory={bad} --app-id=abc");
+            assert_eq!(web_profile(proxy, proxy, &args, "abc"), None);
+        }
+        assert_eq!(
+            web_profile(
+                proxy,
+                proxy,
+                "--profile-directory=Default --app-id=abc",
+                "abc"
+            )
+            .as_deref(),
+            Some("Default")
+        );
+    }
 
     struct Fixture {
         root: std::path::PathBuf,
